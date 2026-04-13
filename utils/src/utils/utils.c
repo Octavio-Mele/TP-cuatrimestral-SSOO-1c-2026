@@ -1,8 +1,5 @@
 #include <utils/utils.h>
 
-void saludar(char* quien) {
-    printf("Hola desde %s!!\n", quien);
-}
 t_log* iniciar_logger(char* archivo_log, char* nombre_log)
 {
     t_log* nuevo_logger;
