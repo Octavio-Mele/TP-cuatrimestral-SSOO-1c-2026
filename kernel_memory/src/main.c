@@ -22,8 +22,8 @@ int main()
     puertokm_sv = config_get_string_value(config, "PUERTOKM_SV");
     // server
     server_fd = iniciar_servidor(logger, puertokm_sv);
-    // pusimos un for de placeholder como para testear los handshakes entre los modulos
-    for (int i = 0; i < 4; i++)
+    
+    while(true)
     {
         cliente_fd = esperar_cliente(logger, server_fd);
         if (cliente_fd != -1)

@@ -41,8 +41,7 @@ int main(int argc, char *argv[])
     }
     server_fd = iniciar_servidor(logger, puertoks_sv);
 
-    // pusimos un for de placeholder como para testear los handshakes entre los modulos, deberiamos cambiar??????
-    for (int i = 0; i < 2; i++)
+    while(true)
     {
         cliente_fd = esperar_cliente(logger, server_fd);
         if (cliente_fd != -1)
