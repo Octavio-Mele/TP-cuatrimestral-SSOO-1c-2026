@@ -18,9 +18,10 @@ int main(int argc, char *argv[])
     t_log *logger;
     t_config *config;
     // logger
+
     logger = iniciar_logger("memory_stick.log", "Memory Stick");
-    log_info(logger, "Estamos en Memory Stick");
     // config
+
     config = iniciar_config("memory_stick.config");
     valor = config_get_string_value(config, "CLAVE");
     ip = config_get_string_value(config, "IP");
@@ -32,7 +33,7 @@ int main(int argc, char *argv[])
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
     if (respuesta == 0)
     {
-        log_info(logger, "Handshake con Memoria exitoso!");
+        log_info(logger, "## Conectado a Kernel Memory");
     }
     else
     {

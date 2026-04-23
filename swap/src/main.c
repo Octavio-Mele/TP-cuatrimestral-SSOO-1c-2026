@@ -13,7 +13,7 @@ int main(int argc, char *argv[])
     t_config *config;
     // logger
     logger = iniciar_logger("swap.log", "swap");
-    log_info(logger, "Estamos en swap");
+
     // config
     config = iniciar_config("swap.config");
     valor = config_get_string_value(config, "CLAVE");
@@ -25,7 +25,7 @@ int main(int argc, char *argv[])
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
     if (respuesta == 0)
     {
-        log_info(logger, "Handshake con kernel memory exitoso!");
+        log_info(logger, "## Conectado a Kernel Memory");
     }
     else
     {

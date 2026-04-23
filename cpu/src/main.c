@@ -16,7 +16,6 @@ int main(int argc, char *argv[])
 
     // logger
     logger = iniciar_logger("cpu.log", "cpu");
-    log_info(logger, "Estamos en cpu");
 
     // config
     config = iniciar_config("cpu.config");

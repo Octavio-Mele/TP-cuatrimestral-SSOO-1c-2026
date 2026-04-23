@@ -20,7 +20,7 @@ int main(int argc, char *argv[])
 
     // logger
     logger = iniciar_logger("kernel_scheduler.log", "kernel Scheduler");
-    log_info(logger, "Estamos en kernel scheduler");
+    
     // config
     config = iniciar_config("kernel_scheduler.config");
     valor = config_get_string_value(config, "CLAVE");
@@ -33,7 +33,7 @@ int main(int argc, char *argv[])
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
     if (respuesta == 0)
     {
-        log_info(logger, "Handshake con Memoria exitoso!");
+        log_info(logger, "## Conectado al Kernel Memory");
     }
     else
     {

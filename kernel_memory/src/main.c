@@ -14,7 +14,7 @@ int main()
     t_config *config;
     // logger
     logger = iniciar_logger("kernel_memory.log", "kmemory");
-    log_info(logger, "Estamos en kernel memory");
+    
     // config
     config = iniciar_config("kernel_memory.config");
     valor = config_get_string_value(config, "CLAVE");

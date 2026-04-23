@@ -13,7 +13,6 @@ int main(int argc, char *argv[])
     t_config *config;
     // logger
     logger = iniciar_logger("io.log", "io");
-    log_info(logger, "Estamos en io");
     // config
     config = iniciar_config("io.config");
     valor = config_get_string_value(config, "CLAVE");
@@ -26,7 +25,7 @@ int main(int argc, char *argv[])
 
     if (respuesta == 0)
     {
-        log_info(logger, "Handshake con kernel scheduler exitoso!");
+        log_info(logger, "## Conectado a Kernel Scheduler");
     }
     else
     {
