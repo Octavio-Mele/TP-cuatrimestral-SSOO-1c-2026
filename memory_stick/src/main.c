@@ -6,11 +6,10 @@ int main(int argc, char *argv[])
     char *ip;
     char *puertokm;
     char *puertoms_sv;
-    char *valor;
     int server_fd;
     int cliente_fd;
 
-    int8_t saludo = 1;
+    int8_t tipo = MEMORY_STICK;
     int8_t respuesta = -1;
     int8_t cod_operacion;
     int8_t respuesta_ok = 0;
@@ -23,13 +22,12 @@ int main(int argc, char *argv[])
     // config
 
     config = iniciar_config("memory_stick.config");
-    valor = config_get_string_value(config, "CLAVE");
     ip = config_get_string_value(config, "IP");
     puertokm = config_get_string_value(config, "PUERTOKM");
     puertoms_sv = config_get_string_value(config, "PUERTOMS_SV");
     // cliente
     conexion = crear_conexion(ip, puertokm);
-    send(conexion, &saludo, sizeof(int8_t), 0);
+    send(conexion, &tipo, sizeof(int8_t), 0);
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
     if (respuesta == 0)
     {
@@ -42,24 +40,19 @@ int main(int argc, char *argv[])
 
     // server
     server_fd = iniciar_servidor(logger, puertoms_sv);
+
     while (true)
     {
         int cliente_fd = esperar_cliente(logger, server_fd);
-        if (cliente_fd != -1)
-        {
-            log_info(logger, "Ya puedo hablar con el cliente en el socket %d", cliente_fd);
-        }
-        int bytes = recv(cliente_fd, &cod_operacion, sizeof(int8_t), MSG_WAITALL);
-        if (bytes <= 0)
-        {
-            log_error(logger, "El cliente se desconectó antes de saludar.");
-        }
-        else if (cod_operacion == 1)
-        {
-            log_info(logger, "Se conectó un cliente Enviando confirmación...");
-            send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
-        }
- 
+        if (cliente_fd == -1)continue;
+
+        pthread_t hilo_cliente;
+        t_args_cliente* datos = malloc(sizeof(t_args_cliente));
+        datos->cliente_fd = cliente_fd;
+        datos->logger = logger;
+
+        pthread_create(&hilo_cliente, NULL, atender_cliente, datos);
+        pthread_detach(hilo_cliente);
     }
     
     close(cliente_fd);

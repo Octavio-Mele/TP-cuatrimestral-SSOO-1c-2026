@@ -5,7 +5,6 @@ int main(int argc, char *argv[])
     int conexion;
     char *ip;
     char *puertokm;
-    char *valor;
 
     int8_t saludo = 1;
     int8_t respuesta = -1;
@@ -16,7 +15,6 @@ int main(int argc, char *argv[])
 
     // config
     config = iniciar_config("swap.config");
-    valor = config_get_string_value(config, "CLAVE");
     ip = config_get_string_value(config, "IP");
     puertokm = config_get_string_value(config, "PUERTOKM");
     // cliente

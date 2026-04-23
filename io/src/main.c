@@ -5,7 +5,6 @@ int main(int argc, char *argv[])
     int conexion;
     char *ip;
     char *puertoks;
-    char *valor;
 
     int8_t saludo = 1;
     int8_t respuesta = -1;
@@ -15,7 +14,6 @@ int main(int argc, char *argv[])
     logger = iniciar_logger("io.log", "io");
     // config
     config = iniciar_config("io.config");
-    valor = config_get_string_value(config, "CLAVE");
     ip = config_get_string_value(config, "IP");
     puertoks = config_get_string_value(config, "PUERTOKS");
     // cliente

@@ -82,3 +82,64 @@ int crear_conexion(char *ip, char* puerto)
 
 	return socket_cliente;
 }
+
+void* atender_cliente(void* arg)
+{
+    t_args_cliente* datos = (t_args_cliente*) arg;
+
+    int cliente_fd = datos->cliente_fd;
+    t_log *logger = datos->logger;
+
+    free(datos);
+
+    int8_t respuesta_ok = 0;
+    int8_t tipo_modulo;
+
+    int bytes = recv(cliente_fd, &tipo_modulo, sizeof(int8_t), MSG_WAITALL);
+
+    if(bytes <= 0)
+    {
+        close(cliente_fd);
+        return NULL;
+    }
+
+    switch(tipo_modulo)
+    {
+        case CPU:
+            atender_cpu(cliente_fd, logger);
+            send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
+            break;
+
+        case MEMORY_STICK:
+            atender_memory_stick(cliente_fd, logger);
+            send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
+            break;
+
+        case KERNEL_SCHEDULER:
+            atender_kernel_scheduler(cliente_fd, logger);
+            send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
+            break;
+
+        default:
+            log_warning(logger, "Módulo desconocido en socket %d", cliente_fd);
+            close(cliente_fd);
+            break;
+    }
+
+    return NULL;
+}
+
+void atender_kernel_scheduler(int cliente_fd, t_log* logger)
+{
+    log_info(logger, "## Kernel Scheduler conectado");
+} 
+
+void atender_cpu(int cliente_fd, t_log* logger)
+{
+    log_info(logger, "## CPU conectado");//hay que agregar el id para los logs minimos
+} 
+
+void atender_memory_stick(int cliente_fd, t_log* logger)
+{
+    log_info(logger, "## Memory stick conectado");// hay que agregar el tamaño para los logs minimos
+} 

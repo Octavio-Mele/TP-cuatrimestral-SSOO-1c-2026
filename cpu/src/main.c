@@ -7,10 +7,10 @@ int main(int argc, char *argv[])
     char *puertoKs;
     char *puertoMs;
     char *puertoKm;
-    char *valor;
 
-    int8_t saludo = 1;
+    int8_t tipo = CPU;
     int8_t respuesta = -1;
+
     t_log *logger;
     t_config *config;
 
@@ -19,7 +19,6 @@ int main(int argc, char *argv[])
 
     // config
     config = iniciar_config("cpu.config");
-    valor = config_get_string_value(config, "CLAVE");
     ip = config_get_string_value(config, "IP");
     puertoKm = config_get_string_value(config, "PUERTOKM");
     puertoKs = config_get_string_value(config, "PUERTOKS");
@@ -27,11 +26,11 @@ int main(int argc, char *argv[])
 
     ////////////////////////Conexion y handshake con Kernel Memory////////////////////////
     conexion = crear_conexion(ip, puertoKm);
-    send(conexion, &saludo, sizeof(int8_t), 0);
+    send(conexion, &tipo, sizeof(int8_t), 0);
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
     if (respuesta == 0)
     {
-        log_info(logger, "Handshake con kernel memory exitoso!");
+        log_info(logger, "## Conectado a Kernel Memory");
     }
     else
     {
@@ -39,11 +38,11 @@ int main(int argc, char *argv[])
     }
     ////////////////////////Conexion y handshake con Memory Stick////////////////////////
     conexion = crear_conexion(ip, puertoMs);
-    send(conexion, &saludo, sizeof(int8_t), 0);
+    send(conexion, &tipo, sizeof(int8_t), 0);
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
     if (respuesta == 0)
     {
-        log_info(logger, "Handshake con memory stick exitoso!");
+        log_info(logger, "## Conectado a Memory Stick");
     }
     else
     {
@@ -51,11 +50,11 @@ int main(int argc, char *argv[])
     }
     //////////////////////Conexion y handshake con Kernel Scheduler//////////////////////
     conexion = crear_conexion(ip, puertoKs);
-    send(conexion, &saludo, sizeof(int8_t), 0);
+    send(conexion, &tipo, sizeof(int8_t), 0);
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
     if (respuesta == 0)
     {
-        log_info(logger, "Handshake con kernel scheduler exitoso!");
+        log_info(logger, "## Conectado a Kernel Scheduler");
     }
     else
     {
