@@ -136,8 +136,11 @@ void atender_kernel_scheduler(int cliente_fd, t_log* logger)
 
 void atender_cpu(int cliente_fd, t_log* logger)
 {
-    log_info(logger, "## CPU conectado");//hay que agregar el id para los logs minimos
-} 
+    int32_t id_cpu_int;
+    int bytes = recv(cliente_fd, &id_cpu_int, sizeof(int32_t), MSG_WAITALL);
+    log_info(logger, "## CPU %d Conectada", id_cpu_int);
+}
+ 
 
 void atender_memory_stick(int cliente_fd, t_log* logger)
 {
