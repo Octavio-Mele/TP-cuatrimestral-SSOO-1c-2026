@@ -12,13 +12,13 @@ int main(int argc, char *argv[])
     t_config *config;
 
     // logger
-
     logger = iniciar_logger("kernel_memory.log", "kmemory");
-    // config
 
+    // config
     config = iniciar_config("kernel_memory.config");
     ip = config_get_string_value(config, "IP");
     puertokm_sv = config_get_string_value(config, "PUERTOKM_SV");
+
     // server
     server_fd = iniciar_servidor(logger, puertokm_sv);
 

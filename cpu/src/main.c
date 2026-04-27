@@ -2,9 +2,9 @@
 
 int main(int argc, char *argv[])
 {
-    char *id_cpu = argv[2]; 
-    int32_t id_cpu_int = atoi(id_cpu);
-    char nombre_log[50];
+    char *id_cpu = argv[2]; //extrae el id de CPU (se espera por ej: ./bin/cpu cpu.config 1)
+    int32_t id_cpu_int = atoi(id_cpu);//convierte la id a entero
+    char nombre_log[50];//nombre de archivo log de la nueva cpu
     int conexion;
     char *ip;
     char *puertoKs;
@@ -19,9 +19,10 @@ int main(int argc, char *argv[])
     t_config *config;
 
     // logger
-    sprintf(nombre_log,"cpu(%s).log",id_cpu);
+    sprintf(nombre_log,"cpu(%s).log",id_cpu);//arma el nombre del log sumando la id
     logger = iniciar_logger(nombre_log, "cpu");
-    //logger = iniciar_logger("cpu.log", "cpu");
+    
+
     // config
     config = iniciar_config("cpu.config");
     ip = config_get_string_value(config, "IP");
