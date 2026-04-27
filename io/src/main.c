@@ -6,16 +6,19 @@ int main(int argc, char *argv[])
     char *ip;
     char *puertoks;
 
-    int8_t saludo = 1;
+    int8_t saludo = IO;
     int8_t respuesta = -1;
     t_log *logger;
     t_config *config;
+
     // logger
     logger = iniciar_logger("io.log", "io");
+
     // config
     config = iniciar_config("io.config");
     ip = config_get_string_value(config, "IP");
     puertoks = config_get_string_value(config, "PUERTOKS");
+    
     // cliente
     conexion = crear_conexion(ip, puertoks);
     send(conexion, &saludo, sizeof(int8_t), 0);

@@ -16,15 +16,16 @@ int main(int argc, char *argv[])
 
     t_log *logger;
     t_config *config;
+
     // logger
-
     logger = iniciar_logger("memory_stick.log", "Memory Stick");
-    // config
 
+    // config
     config = iniciar_config("memory_stick.config");
     ip = config_get_string_value(config, "IP");
     puertokm = config_get_string_value(config, "PUERTOKM");
     puertoms_sv = config_get_string_value(config, "PUERTOMS_SV");
+    
     // cliente
     conexion = crear_conexion(ip, puertokm);
     send(conexion, &tipo, sizeof(int8_t), 0);
