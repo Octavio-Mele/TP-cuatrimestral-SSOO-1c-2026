@@ -129,11 +129,8 @@ void* atender_cliente(void* arg)
             break;
 
         case IO:
-            log_info(logger, "## IO conectada");
+            atender_io(cliente_fd, logger);
             send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
-            break;
-
-        case IO:
             break;
 
         default:
@@ -143,6 +140,31 @@ void* atender_cliente(void* arg)
     }
 
     return NULL;
+}
+void atender_io(int cliente_fd, t_log* logger)
+{
+    int8_t tipo_io;
+
+    recv(cliente_fd, &tipo_io, sizeof(int8_t), MSG_WAITALL);
+
+    switch(tipo_io)
+    {
+        case TIPO_IO_STDIN:
+            log_info(logger, "## IO STDIN conectada");
+            break;
+
+        case TIPO_IO_STDOUT:
+            log_info(logger, "## IO STDOUT conectada");
+            break;
+
+        case TIPO_IO_SLEEP:
+            log_info(logger, "## IO SLEEP conectada");
+            break;
+
+        default:
+            log_warning(logger, "Tipo de IO desconocido: %d", tipo_io);
+            break;
+    }
 }
 
 void atender_kernel_scheduler(int cliente_fd, t_log* logger)

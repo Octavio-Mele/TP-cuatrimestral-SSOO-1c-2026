@@ -22,6 +22,13 @@ typedef enum
     IO = 5
 } t_modulo;
 
+typedef enum
+{
+    TIPO_IO_STDIN = 1, //entrada por teclado
+    TIPO_IO_STDOUT = 2, //salida por pantalla/log
+    TIPO_IO_SLEEP = 3 //espera por tiempo
+} t_tipo_io;
+
 extern const char* estado_a_string[];
 typedef enum {
     NEW,
@@ -70,5 +77,7 @@ void* atender_cliente(void*);
 void atender_kernel_scheduler(int, t_log*);
 void atender_cpu(int, t_log*);
 void atender_memory_stick(int, t_log*);
+void atender_io(int, t_log*);
+
 
 #endif

@@ -11,6 +11,29 @@ int main(int argc, char *argv[])
     t_log *logger;
     t_config *config;
 
+    char *tipo_io_arg = argv[2]; //lee el tipo de IO
+    int8_t tipo_io;
+
+    if (strcmp(tipo_io_arg, "STDIN") == 0) //lo pasa a string
+    {
+        tipo_io = TIPO_IO_STDIN;
+    }
+    else if (strcmp(tipo_io_arg, "STDOUT") == 0)
+    {
+        tipo_io = TIPO_IO_STDOUT;
+    }
+    else if (strcmp(tipo_io_arg, "SLEEP") == 0)
+    {
+        tipo_io = TIPO_IO_SLEEP;
+    }
+    else
+    {
+        log_error(logger, "Tipo de IO invalido: %s", tipo_io_arg);
+        return 1;
+    }
+
+
+
     // logger
     logger = iniciar_logger("io.log", "io");
 
@@ -22,7 +45,9 @@ int main(int argc, char *argv[])
     // cliente
     conexion = crear_conexion(ip, puertoks);
     send(conexion, &saludo, sizeof(int8_t), 0);
+    send(conexion, &tipo_io, sizeof(int8_t), 0); //envia tmb tipo de IO
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
+
 
     if (respuesta == 0)
     {
