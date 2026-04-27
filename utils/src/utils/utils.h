@@ -7,9 +7,11 @@
 #include <string.h>
 #include <commons/log.h>
 #include <commons/config.h>
+#include <commons/collections/queue.h>
 #include <sys/socket.h>  
 #include <netdb.h>
 #include <pthread.h>
+
 
 typedef enum
 {
@@ -19,6 +21,33 @@ typedef enum
     SWAP = 4,
     IO = 5
 } t_modulo;
+
+extern const char* estado_a_string[];
+typedef enum {
+    NEW,
+    READY,
+    EXEC,
+    BLOCK,
+    SUSP_READY,
+    SUSP_BLOCK,
+    EXIT_STATE // Usamos EXIT_STATE para no confundir con la syscall EXIT
+    } t_estado;
+
+    typedef struct {
+    uint32_t PC;
+    uint8_t  AX, BX, CX, DX;
+    uint32_t EAX, EBX, ECX, EDX;
+    uint32_t SI, DI;
+    } t_registros;
+
+    typedef struct {
+    uint32_t pid;           // ID del proceso [cite: 176]
+    uint32_t prioridad;     // Para algoritmos de prioridad y CMN [cite: 111, 113]
+    t_estado estado;        // Estado actual dentro de los 7 estados 
+    t_registros registros;  // Contexto de ejecución (registros) [cite: 176]
+    t_list* tabla_segmentos; // Para la gestión de memoria por segmentación [cite: 176, 185]
+    // ... otros datos de gestión (ej: tiempo de llegada, ráfaga, etc.)
+} t_pcb;
 
 typedef struct
 {

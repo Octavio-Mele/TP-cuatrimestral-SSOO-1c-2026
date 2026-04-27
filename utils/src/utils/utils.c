@@ -1,5 +1,9 @@
 #include <utils/utils.h>
 
+const char* estado_a_string[] = {
+    "NEW", "READY", "EXEC", "BLOCK", "SUSP_READY", "SUSP_BLOCK", "EXIT"
+};
+
 t_log* iniciar_logger(char* archivo_log, char* nombre_log)
 {
     t_log* nuevo_logger;
@@ -127,6 +131,9 @@ void* atender_cliente(void* arg)
         case IO:
             log_info(logger, "## IO conectada");
             send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
+            break;
+
+        case IO:
             break;
 
         default:

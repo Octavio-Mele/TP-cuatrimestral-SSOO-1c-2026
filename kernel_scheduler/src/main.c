@@ -1,10 +1,22 @@
 #include <utils/utils.h>
+#include <utils_scheduler.h>
+
 //-se conecta como cliente al kernel memory
 //-levanta un servidor para CPU e IO
 //-atiende cada conexion entrante en un hilo separado
 
 int main(int argc, char *argv[])
 {
+    //pcb de prueba 
+    t_pcb* prueba = malloc(sizeof(t_pcb));
+    prueba->pid=100;
+    prueba->estado = NEW;
+
+    //colas 
+    t_queue* nuevo = queue_create();
+    t_queue* listo = queue_create();
+    queue_push(nuevo,prueba); 
+
     int conexion; //socket para conectarse al kernel memory
     char *ip;
     char *puertokm;
@@ -23,6 +35,7 @@ int main(int argc, char *argv[])
 
     // inicialización del logger
     logger = iniciar_logger("kernel_scheduler.log", "kernel Scheduler");
+    planificador_largo_plazo(nuevo, listo, logger);
     
     // config
     config = iniciar_config("kernel_scheduler.config");
