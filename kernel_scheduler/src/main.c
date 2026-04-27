@@ -1,7 +1,19 @@
 #include <utils/utils.h>
+#include <utils_scheduler.h>
 
 int main(int argc, char *argv[])
 {
+    //pcb de prueba
+    t_pcb* prueba = malloc(sizeof(t_pcb));
+    prueba->pid=100;
+    prueba->estado = NEW;
+
+    //colas 
+    t_queue* nuevo = queue_create();
+    t_queue* listo = queue_create();
+    queue_push(nuevo,prueba); 
+
+
     int conexion;
     char *ip;
     char *puertokm;
@@ -19,6 +31,7 @@ int main(int argc, char *argv[])
 
     // logger
     logger = iniciar_logger("kernel_scheduler.log", "kernel Scheduler");
+    planificador_largo_plazo(nuevo, listo, logger);
     
     // config
     config = iniciar_config("kernel_scheduler.config");
@@ -52,6 +65,8 @@ int main(int argc, char *argv[])
 
         pthread_create(&hilo_cliente, NULL, atender_cliente, datos);
         pthread_detach(hilo_cliente);
+
+
     }
     
     close(cliente_fd);
