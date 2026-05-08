@@ -11,6 +11,7 @@
 #include <sys/socket.h>  
 #include <netdb.h>
 #include <pthread.h>
+#include <unistd.h>
 
 
 typedef enum
@@ -61,6 +62,22 @@ typedef struct
     int cliente_fd;
     t_log *logger;
 } t_args_cliente;
+typedef enum
+{
+    // Códigos genéricos
+    MENSAJE,
+    PAQUETE,
+} op_code;
+typedef struct
+{
+    uint32_t size;
+    void* stream;
+} t_buffer;
+typedef struct
+{
+    op_code codigo_operacion;
+    t_buffer* buffer;
+} t_paquete;
 
 /**
 * @brief Imprime un saludo por consola
@@ -78,6 +95,17 @@ void atender_kernel_scheduler(int, t_log*);
 void atender_cpu(int, t_log*);
 void atender_memory_stick(int, t_log*);
 void atender_io(int, t_log*);
-
-
+void* serializar_paquete(t_paquete*,int);
+void crear_buffer(t_paquete*);
+t_paquete* crear_paquete(t_tipo_io);
+t_list* recibir_paquete(int);
+int recibir_operacion(int);
+void agregar_a_paquete(t_paquete*, void*, int);
+void enviar_paquete(t_paquete*, int);
+void eliminar_paquete(t_paquete*);void* serializar_paquete(t_paquete*, int);
+void enviar_solicitud_io(int, t_tipo_io, t_log*);
+char* recibir_respuesta_io(int);
+void atender_solicitud_io(int, t_log*);
+void enviar_solicitud_io(int, t_tipo_io, t_log*);
+void enviar_respuesta_io(int, t_tipo_io, char*);
 #endif
