@@ -65,12 +65,27 @@ int main(int argc, char *argv[])
     algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
     quantum = config_get_int_value(config, "RR_QUANTUM");
 
-    planificador_largo_plazo(nuevo, listo, logger);
-    planificador_largo_plazo(nuevo, listo, logger);
-    planificador_largo_plazo(nuevo, listo, logger);
-    planificador_corto_plazo(listo, logger, algoritmo, quantum);
-    planificador_corto_plazo(listo, logger, algoritmo, quantum);
-    planificador_corto_plazo(listo, logger, algoritmo, quantum);
+    t_scheduler* scheduler = malloc(sizeof(t_scheduler));
+
+        scheduler->nuevo = nuevo;
+        scheduler->listo = listo;
+        scheduler->logger = logger;
+        scheduler->algoritmo = algoritmo;
+        scheduler->quantum = quantum;
+
+        pthread_mutex_init(&scheduler->mutex_new, NULL);
+        pthread_mutex_init(&scheduler->mutex_ready, NULL);
+        sem_init(&scheduler->sem_new, 0, 3); 
+        //Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor 
+        //hacer sem_post(&sem_new) cada vez que agregan un PCB a NEW.
+        sem_init(&scheduler->sem_ready, 0, 0);
+        sem_init(&scheduler->sem_cpu_libre, 0, 1);//arranca en 1 por ser simulacion, dsp vemos
+        pthread_t hilo_largo_plazo;
+        pthread_t hilo_corto_plazo;
+        pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, scheduler);
+        pthread_create(&hilo_corto_plazo, NULL, planificador_corto_plazo, scheduler);
+        pthread_detach(hilo_largo_plazo);
+        pthread_detach(hilo_corto_plazo);
 
     // handshake
     conexion = crear_conexion(ip, puertokm);
