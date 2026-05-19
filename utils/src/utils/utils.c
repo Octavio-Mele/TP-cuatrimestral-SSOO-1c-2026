@@ -268,6 +268,23 @@ void* atender_cliente(void* arg)
             break;
     }
 }*/
+char* tipo_io_to_string(t_tipo_io tipo_io)
+{
+    switch(tipo_io)
+    {
+        case TIPO_IO_STDIN:
+            return "STDIN";
+
+        case TIPO_IO_STDOUT:
+            return "STDOUT";
+
+        case TIPO_IO_SLEEP:
+            return "SLEEP";
+
+        default:
+            return "DESCONOCIDO";
+    }
+}
 void enviar_solicitud_io(int socket_io, t_tipo_io tipo_io, t_log* logger)
 {
     t_paquete* paquete = crear_paquete(tipo_io);
@@ -297,7 +314,7 @@ void enviar_solicitud_io(int socket_io, t_tipo_io tipo_io, t_log* logger)
     enviar_paquete(paquete, socket_io);
     eliminar_paquete(paquete);
 
-    log_info(logger, "## Solicitud enviada a IO");
+    log_info(logger, "## Solicitud enviada a IO %s", tipo_io_to_string(tipo_io));
 }
 char* recibir_respuesta_io(int socket_io)
 {
