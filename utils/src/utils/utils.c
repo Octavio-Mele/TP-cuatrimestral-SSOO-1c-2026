@@ -221,13 +221,20 @@ void* atender_cliente(void* arg)
             break;
 
         case IO:
-             int8_t tipo_io;
+            int8_t tipo_io;
             recv(cliente_fd, &tipo_io, sizeof(int8_t), MSG_WAITALL);
-            enviar_solicitud_io(cliente_fd,tipo_io, logger);
-            send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
-            break;
 
-        default:
+            send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
+
+            enviar_solicitud_io(cliente_fd, tipo_io, logger);
+
+            char* respuesta_io = recibir_respuesta_io(cliente_fd);
+            if (respuesta_io != NULL) {
+            log_info(logger, "## Respuesta de IO: %s", respuesta_io);
+            free(respuesta_io);
+            }
+            break;
+         default:
             log_warning(logger, "Módulo desconocido en socket %d", cliente_fd);
             close(cliente_fd);
             break;
@@ -280,8 +287,9 @@ void enviar_solicitud_io(int socket_io, t_tipo_io tipo_io, t_log* logger)
         }
 
         case TIPO_IO_SLEEP: {
-            int tiempo_ms = 1;
+            int tiempo_ms = 5000; // 5 segundos hardcodeados para probar SLEEP
             agregar_a_paquete(paquete, &tiempo_ms, sizeof(int));
+            log_info(logger, "## Enviando solicitud SLEEP por %d ms", tiempo_ms);
             break;
         }
     }
@@ -349,9 +357,9 @@ void atender_solicitud_io(int socket_scheduler, t_log* logger)
         case TIPO_IO_SLEEP: {
             int* tiempo_ms = list_get(parametros, 0);
 
-            log_info(logger, "## Solicitud SLEEP por %d ms", tiempo_ms);
+           log_info(logger, "## Solicitud SLEEP por %d ms", *tiempo_ms);
 
-            usleep(tiempo_ms) ;
+            usleep((*tiempo_ms) * 1000);
 
             enviar_respuesta_io(socket_scheduler, TIPO_IO_SLEEP, "SLEEP ejecutado correctamente");
             break;
