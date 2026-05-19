@@ -14,6 +14,9 @@ int main(int argc, char *argv[])
     char *tipo_io_arg = argv[2]; //lee el tipo de IO
     int8_t tipo_io;
 
+    // logger
+    logger = iniciar_logger("io.log", "io");
+
     if (strcmp(tipo_io_arg, "STDIN") == 0) //lo pasa a string
     {
         tipo_io = TIPO_IO_STDIN;
@@ -31,12 +34,6 @@ int main(int argc, char *argv[])
         log_error(logger, "Tipo de IO invalido: %s", tipo_io_arg);
         return 1;
     }
-
-
-
-    // logger
-    logger = iniciar_logger("io.log", "io");
-
     // config
     config = iniciar_config("io.config");
     ip = config_get_string_value(config, "IP");
@@ -48,16 +45,16 @@ int main(int argc, char *argv[])
     send(conexion, &tipo_io, sizeof(int8_t), 0); //envia tmb tipo de IO
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
 
-
-    if (respuesta == 0)
-    {
-        log_info(logger, "## Conectado a Kernel Scheduler");
-    }
-    else
-    {
-        log_error(logger, "Handshake fallido.");
+    if (respuesta != 0) {
+    log_error(logger, "Handshake fallido con Kernel Scheduler");
+    return 1;
     }
 
+   
+
+    atender_solicitud_io(conexion,logger);
+
+  
     config_destroy(config);
     log_destroy(logger);
     return 0;
