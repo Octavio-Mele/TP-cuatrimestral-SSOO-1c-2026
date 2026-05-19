@@ -8,19 +8,39 @@
 int main(int argc, char *argv[])
 {
     //pcb de prueba 
-    t_pcb* prueba = malloc(sizeof(t_pcb));
-    prueba->pid=100;
-    prueba->estado = NEW;
+    t_pcb* prueba1 = malloc(sizeof(t_pcb));
+    prueba1->pid = 100;
+    prueba1->prioridad = 1;
+    prueba1->estado = NEW;
+    prueba1->registros.PC = 0;
+    prueba1->tabla_segmentos = list_create();
 
+    t_pcb* prueba2 = malloc(sizeof(t_pcb));
+    prueba2->pid = 101;
+    prueba2->prioridad = 1;
+    prueba2->estado = NEW;
+    prueba2->registros.PC = 0;
+    prueba2->tabla_segmentos = list_create();
+
+    t_pcb* prueba3 = malloc(sizeof(t_pcb));
+    prueba3->pid = 102;
+    prueba3->prioridad = 1;
+    prueba3->estado = NEW;
+    prueba3->registros.PC = 0;
+    prueba3->tabla_segmentos = list_create();
     //colas 
     t_queue* nuevo = queue_create();
     t_queue* listo = queue_create();
-    queue_push(nuevo,prueba); 
+    queue_push(nuevo, prueba1);
+    queue_push(nuevo, prueba2);
+    queue_push(nuevo, prueba3);
 
     int conexion; //socket para conectarse al kernel memory
     char *ip;
     char *puertokm;
     char *puertoks_sv;
+    char* algoritmo;
+    int quantum;
 
     int server_fd;//socket servidor
     int cliente_fd;//socket de cliente 
@@ -35,13 +55,22 @@ int main(int argc, char *argv[])
 
     // inicialización del logger
     logger = iniciar_logger("kernel_scheduler.log", "kernel Scheduler");
-    planificador_largo_plazo(nuevo, listo, logger);
+    
     
     // config
     config = iniciar_config("kernel_scheduler.config");
     ip = config_get_string_value(config, "IP"); //dirección donde estan los demás módulos
     puertokm = config_get_string_value(config, "PUERTOKM");
     puertoks_sv = config_get_string_value(config, "PUERTOKS_SV");
+    algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
+    quantum = config_get_int_value(config, "RR_QUANTUM");
+
+    planificador_largo_plazo(nuevo, listo, logger);
+    planificador_largo_plazo(nuevo, listo, logger);
+    planificador_largo_plazo(nuevo, listo, logger);
+    planificador_corto_plazo(listo, logger, algoritmo, quantum);
+    planificador_corto_plazo(listo, logger, algoritmo, quantum);
+    planificador_corto_plazo(listo, logger, algoritmo, quantum);
 
     // handshake
     conexion = crear_conexion(ip, puertokm);
