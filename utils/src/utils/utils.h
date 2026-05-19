@@ -12,6 +12,7 @@
 #include <netdb.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <semaphore.h>
 
 
 typedef enum
