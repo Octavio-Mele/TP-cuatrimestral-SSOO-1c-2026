@@ -145,6 +145,17 @@ t_list* recibir_paquete(int socket_cliente) {
     free(buffer);
     return valores;
 }
+void enviar_creacion_proceso_a_memoria(int socket_memoria, uint32_t pid, char* path)
+{
+    t_paquete* paquete = crear_paquete(CREAR_PROCESO);
+
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, path, strlen(path) + 1);
+
+    enviar_paquete(paquete, socket_memoria);
+    eliminar_paquete(paquete);
+}
+
 int recibir_operacion(int socket_cliente) {
     int cod_op;
     if (recv(socket_cliente, &cod_op, sizeof(int), MSG_WAITALL) > 0)

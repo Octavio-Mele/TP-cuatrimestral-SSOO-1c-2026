@@ -68,6 +68,10 @@ typedef enum
     // Códigos genéricos
     MENSAJE,
     PAQUETE,
+    CREAR_PROCESO,
+    //FINALIZAR_PROCESO,
+    //CREAR_SEGMENTO,
+    //ELIMINAR_SEGMENTO
 } op_code;
 typedef struct
 {
@@ -109,4 +113,5 @@ char* recibir_respuesta_io(int);
 void atender_solicitud_io(int, t_log*);
 void enviar_solicitud_io(int, t_tipo_io, t_log*);
 void enviar_respuesta_io(int, t_tipo_io, char*);
+void enviar_creacion_proceso_a_memoria(int , uint32_t , char* );
 #endif
