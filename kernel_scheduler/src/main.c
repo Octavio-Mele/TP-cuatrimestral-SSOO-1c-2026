@@ -15,36 +15,11 @@ int main(int argc, char *argv[])
     char* path_config = argv[1];
     char* path_proceso_inicial = argv[2];
 
-    //pcb de prueba 
-    /*t_pcb* prueba1 = malloc(sizeof(t_pcb));
-    prueba1->pid = 100;
-    prueba1->prioridad = 1;
-    prueba1->estado = NEW;
-    prueba1->registros.PC = 0;
-    prueba1->tabla_segmentos = list_create();
-
-    t_pcb* prueba2 = malloc(sizeof(t_pcb));
-    prueba2->pid = 101;
-    prueba2->prioridad = 1;
-    prueba2->estado = NEW;
-    prueba2->registros.PC = 0;
-    prueba2->tabla_segmentos = list_create();
-
-    t_pcb* prueba3 = malloc(sizeof(t_pcb));
-    prueba3->pid = 102;
-    prueba3->prioridad = 1;
-    prueba3->estado = NEW;
-    prueba3->registros.PC = 0;
-    prueba3->tabla_segmentos = list_create();
-    */
-
+    
     //colas 
     t_queue* nuevo = queue_create();
     t_queue* listo = queue_create();
-    /*queue_push(nuevo, prueba1);
-    queue_push(nuevo, prueba2);
-    queue_push(nuevo, prueba3);
-    */
+   
     int conexion; //socket para conectarse al kernel memory
     char *ip;
     char *puertokm;
@@ -82,6 +57,7 @@ int main(int argc, char *argv[])
         scheduler->logger = logger;
         scheduler->algoritmo = algoritmo;
         scheduler->quantum = quantum;
+        scheduler->socket_cpu = -1;
 
         pthread_mutex_init(&scheduler->mutex_new, NULL);
         pthread_mutex_init(&scheduler->mutex_ready, NULL);
@@ -125,14 +101,40 @@ int main(int argc, char *argv[])
         log_error(logger, "Handshake fallido.");
     }
 
+  
+
+    server_fd = iniciar_servidor(logger, puertoks_sv); //inicia el servidor para recibir conexiones de CPU e IO
+    
+    while (scheduler->socket_cpu == -1)
+    {
+        cliente_fd = esperar_cliente(logger, server_fd);
+
+        int8_t tipo_modulo;
+        recv(cliente_fd, &tipo_modulo, sizeof(int8_t), MSG_WAITALL);
+
+        if (tipo_modulo == CPU)
+        {
+            int32_t id_cpu_int;
+            recv(cliente_fd, &id_cpu_int, sizeof(int32_t), MSG_WAITALL);
+
+            send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
+
+            scheduler->socket_cpu = cliente_fd;
+
+            log_info(logger, "## CPU %d conectada y guardada para dispatch", id_cpu_int);
+        }
+        else
+        {
+            close(cliente_fd);
+        }
+    }
+
     pthread_t hilo_largo_plazo;
     pthread_t hilo_corto_plazo;
     pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, scheduler);
     pthread_create(&hilo_corto_plazo, NULL, planificador_corto_plazo, scheduler);
     pthread_detach(hilo_largo_plazo);
     pthread_detach(hilo_corto_plazo);
-
-    server_fd = iniciar_servidor(logger, puertoks_sv); //inicia el servidor para recibir conexiones de CPU e IO
 
     while(true) //se mantiene escuchando
     {

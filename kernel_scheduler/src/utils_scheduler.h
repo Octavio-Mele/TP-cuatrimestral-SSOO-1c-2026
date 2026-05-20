@@ -14,6 +14,8 @@ typedef struct {
     sem_t sem_ready;
     sem_t sem_cpu_libre;
 
+    int socket_cpu;
+
     t_log* logger;
     char* algoritmo; //FIFO o RR (guardado en el config)
     int quantum; //tmb lo saca del config
@@ -21,5 +23,6 @@ typedef struct {
 
 void* planificador_largo_plazo(void*);
 void* planificador_corto_plazo(void*);
+void enviar_proceso_a_cpu(int socket_cpu, t_pcb* pcb);
 
 #endif

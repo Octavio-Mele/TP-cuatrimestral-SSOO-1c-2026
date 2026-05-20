@@ -6,7 +6,7 @@
       "type": "cppdbg",
       "request": "launch",
       "program": "${workspaceFolder}/bin/${workspaceFolderBasename}",
-      "args": [],
+      "args": ["./bin/memory_stick","memory_stick.config"],
       "stopAtEntry": false,
       "cwd": "${workspaceFolder}",
       "environment": [],

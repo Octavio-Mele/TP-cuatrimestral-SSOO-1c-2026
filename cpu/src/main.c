@@ -10,8 +10,9 @@ int main(int argc, char *argv[])
     char *puertoKs;
     char *puertoMs;
     char *puertoKm;
+    char *ip;
 
-    int8_t op_code;
+    int op_code;
     t_registros mis_registros;
     uint32_t pid_actual;
     
@@ -77,21 +78,21 @@ int main(int argc, char *argv[])
     log_info(logger, "## CPU lista. Esperando procesos del Kernel Scheduler...");
     while(1){
         //La CPU espera la recepción de un op_code de parte del Kernel
-        int bytes = recv(conexion_ks, &op_code, sizeof(int8_t), MSG_WAITALL);
+               op_code = recibir_operacion(conexion_ks);
 
-        if (bytes <= 0) {
+        if (op_code == -1) {
             log_error(logger, "Se perdió la conexión con el Kernel Scheduler. Saliendo...");
-            break; 
+            break;
         }
 
+        if (op_code == DESPACHAR_PROCESO) {
+            t_list* valores = recibir_paquete(conexion_ks);
 
-        if (op_code == DESPACHAR_PROCESO) { //Placeholder
-            //Deserializar el paquete
-            //Recibimos el PID (4 bytes)
-            recv(conexion_ks, &pid_actual, sizeof(uint32_t), MSG_WAITALL);
+            uint32_t* pid_recibido = list_get(valores, 0);
+            t_registros* registros_recibidos = list_get(valores, 1);
 
-            // Recibimos los registros
-            recv(conexion_ks, &mis_registros, sizeof(t_registros), MSG_WAITALL);
+            pid_actual = *pid_recibido;
+            mis_registros = *registros_recibidos;
 
             log_info(logger, "## Proceso recibido. Comenzando ejecución de PID: %u", pid_actual);
 
@@ -99,7 +100,9 @@ int main(int argc, char *argv[])
             ejecutar_proceso(conexion_ms, conexion_ks, &mis_registros, pid_actual, logger);
             
             log_info(logger, "## Ciclo de ejecución finalizado para PID: %u. Volviendo a esperar...", pid_actual);
+            list_destroy_and_destroy_elements(valores, free);
         }
+
     }
 
     config_destroy(config);

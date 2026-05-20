@@ -26,6 +26,7 @@ typedef enum {
     MENSAJE,
     PAQUETE,
     CREAR_PROCESO,
+    DESPACHAR_PROCESO,
     //FINALIZAR_PROCESO,
     //CREAR_SEGMENTO,
     //ELIMINAR_SEGMENTO
@@ -120,7 +121,7 @@ void atender_memory_stick(int, t_log*);
 void atender_io(int, t_log*);
 void* serializar_paquete(t_paquete*,int);
 void crear_buffer(t_paquete*);
-t_paquete* crear_paquete(t_tipo_io);
+t_paquete* crear_paquete(op_code);
 t_list* recibir_paquete(int);
 int recibir_operacion(int);
 void agregar_a_paquete(t_paquete*, void*, int);

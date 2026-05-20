@@ -1,5 +1,6 @@
 #include <utils_scheduler.h>
 
+
 void* planificador_largo_plazo(void* arg)
 {
     t_scheduler* scheduler = (t_scheduler*) arg;
@@ -15,6 +16,7 @@ void* planificador_largo_plazo(void* arg)
         pcb_a_planificar->estado = READY;
 
         log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+        
                  pcb_a_planificar->pid,
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb_a_planificar->estado]);
@@ -28,7 +30,16 @@ void* planificador_largo_plazo(void* arg)
 
     return NULL;
 }
+void enviar_proceso_a_cpu(int socket_cpu, t_pcb* pcb)
+{
+    t_paquete* paquete = crear_paquete(DESPACHAR_PROCESO);
 
+    agregar_a_paquete(paquete, &pcb->pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &pcb->registros, sizeof(t_registros));
+
+    enviar_paquete(paquete, socket_cpu);
+    eliminar_paquete(paquete);
+}
 
 void* planificador_corto_plazo(void* arg) 
 //Por ahora, como CPU real todavía no ejecuta, sem_cpu_libre se libera dentro del mismo planificador. Más adelante, cuando CPU responda, 
@@ -55,8 +66,7 @@ void* planificador_corto_plazo(void* arg)
         if (strcmp(scheduler->algoritmo, "FIFO") == 0) {
             log_info(scheduler->logger, "## (%u) Ejecutando por FIFO", pcb_a_ejecutar->pid);
 
-            // Simulación: por ahora liberamos CPU al terminar esta ejecución ficticia.
-            sem_post(&scheduler->sem_cpu_libre);
+                        enviar_proceso_a_cpu(scheduler->socket_cpu, pcb_a_ejecutar);
         }
         else if (strcmp(scheduler->algoritmo, "RR") == 0) {
             log_info(scheduler->logger, "## (%u) Ejecutando por RR con quantum %d ms",

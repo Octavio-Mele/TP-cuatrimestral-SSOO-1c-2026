@@ -106,7 +106,7 @@ void crear_buffer(t_paquete* paquete)
 	paquete->buffer->size = 0;
 	paquete->buffer->stream = NULL;
 }
-t_paquete* crear_paquete(t_tipo_io codigo) {
+t_paquete* crear_paquete(op_code codigo) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = codigo; // <--- Ahora es dinámico
     crear_buffer(paquete);

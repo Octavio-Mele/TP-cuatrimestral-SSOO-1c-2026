@@ -1,12 +1,12 @@
 #include "utils_cpu.h"
 
 //------------------- Ciclo de Instrucción de la CPU -------------------//
-void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros* registros, uint32_t pid) {
+void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros* registros, uint32_t pid, t_log* logger) {
     bool esta_activo = true;
     while (esta_activo)
     {
         //--------------- FETCH ---------------//
-        char* instruccion = solicitar_instruccion(socket_memoria, pid, registros->PC);
+        char* instruccion = solicitar_instruccion(socket_memoria, pid, registros->PC); //no anda pq falta memoria
         log_info(logger, "## PID: %u - FETCH - Program Counter: %u", pid, registros->PC);
         //--------------- DECODE ---------------//
         //Separar la instrucción en los distintos parámetros
@@ -94,11 +94,12 @@ t_instrucciones filtrar_instruccion(char* texto_instruccion){
 }
 
 //----------------Función de recepción de instrucciones---------------------//
-char* recibir_instruccion(socket_memoria){
+char* recibir_instruccion(int socket_memoria){
     // El Kernel Memory debería enviar primero un entero de 32 bits con la longitud y luego el texto.
 
     // Recibir tamaño de instrucción
     // MSG_WAITALL asegura que recibimos los 4 bytes del uint32_t
+    uint32_t tamanio;
     int bytes_recibidos = recv(socket_memoria, &tamanio, sizeof(uint32_t), MSG_WAITALL);
     if (bytes_recibidos <= 0) {
         return NULL;  
@@ -117,9 +118,9 @@ char* recibir_instruccion(socket_memoria){
 }
 
 //---------------Función de solicitud de instrucciones---------------------//
-char* solicitar_instruccion(int socket_memoria, uint32_t pid, uint32_t pc) {
+char* solicitar_instruccion(int socket_memoria, uint32_t pid, uint32_t PC) {
     int8_t codigo = FETCH;
-    // Solicitud de instrucción
+    // Solicitud de instrucción-->seria un paquete
     send (socket_memoria, &codigo, sizeof(int8_t), 0);
     send(socket_memoria, &pid, sizeof(uint32_t), 0);
     send(socket_memoria, &PC, sizeof(uint32_t), 0);
