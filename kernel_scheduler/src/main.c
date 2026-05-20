@@ -7,8 +7,16 @@
 
 int main(int argc, char *argv[])
 {
+    if (argc < 3) {
+        printf("Uso: %s [Archivo Config] [Path Proceso Inicial]\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    char* path_config = argv[1];
+    char* path_proceso_inicial = argv[2];
+
     //pcb de prueba 
-    t_pcb* prueba1 = malloc(sizeof(t_pcb));
+    /*t_pcb* prueba1 = malloc(sizeof(t_pcb));
     prueba1->pid = 100;
     prueba1->prioridad = 1;
     prueba1->estado = NEW;
@@ -28,13 +36,15 @@ int main(int argc, char *argv[])
     prueba3->estado = NEW;
     prueba3->registros.PC = 0;
     prueba3->tabla_segmentos = list_create();
+    */
+
     //colas 
     t_queue* nuevo = queue_create();
     t_queue* listo = queue_create();
-    queue_push(nuevo, prueba1);
+    /*queue_push(nuevo, prueba1);
     queue_push(nuevo, prueba2);
     queue_push(nuevo, prueba3);
-
+    */
     int conexion; //socket para conectarse al kernel memory
     char *ip;
     char *puertokm;
@@ -58,7 +68,7 @@ int main(int argc, char *argv[])
     
     
     // config
-    config = iniciar_config("kernel_scheduler.config");
+    config = iniciar_config(path_config);
     ip = config_get_string_value(config, "IP"); //dirección donde estan los demás módulos
     puertokm = config_get_string_value(config, "PUERTOKM");
     puertoks_sv = config_get_string_value(config, "PUERTOKS_SV");
@@ -75,18 +85,11 @@ int main(int argc, char *argv[])
 
         pthread_mutex_init(&scheduler->mutex_new, NULL);
         pthread_mutex_init(&scheduler->mutex_ready, NULL);
-        sem_init(&scheduler->sem_new, 0, 3); 
+        sem_init(&scheduler->sem_new, 0, 0); 
         //Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor 
         //hacer sem_post(&sem_new) cada vez que agregan un PCB a NEW.
         sem_init(&scheduler->sem_ready, 0, 0);
         sem_init(&scheduler->sem_cpu_libre, 0, 1);//arranca en 1 por ser simulacion, dsp vemos
-        pthread_t hilo_largo_plazo;
-        pthread_t hilo_corto_plazo;
-        pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, scheduler);
-        pthread_create(&hilo_corto_plazo, NULL, planificador_corto_plazo, scheduler);
-        pthread_detach(hilo_largo_plazo);
-        pthread_detach(hilo_corto_plazo);
-
     // handshake
     conexion = crear_conexion(ip, puertokm);
 
@@ -97,11 +100,37 @@ int main(int argc, char *argv[])
     if (respuesta == 0)
     {
         log_info(logger, "## Conectado al Kernel Memory");
+
+        t_pcb* pcb_inicial = malloc(sizeof(t_pcb));
+        pcb_inicial->pid = 0;
+        pcb_inicial->prioridad = 0;
+        pcb_inicial->estado = NEW;
+        memset(&pcb_inicial->registros, 0, sizeof(t_registros));
+        pcb_inicial->tabla_segmentos = list_create();
+
+        enviar_creacion_proceso_a_memoria(conexion, pcb_inicial->pid, path_proceso_inicial);
+        //!!!!!!!!!!!!!!!!!
+        //habria q hacer una confirmacion (un handshake de memory admite esta creacion)
+        //!!!!!!!!!!!!!!!!!
+        log_info(logger, "## (%u) Se crea el proceso - Estado: NEW", pcb_inicial->pid);
+
+        pthread_mutex_lock(&scheduler->mutex_new);
+        queue_push(scheduler->nuevo, pcb_inicial);
+        pthread_mutex_unlock(&scheduler->mutex_new);
+
+        sem_post(&scheduler->sem_new);
     }
     else
     {
         log_error(logger, "Handshake fallido.");
     }
+
+    pthread_t hilo_largo_plazo;
+    pthread_t hilo_corto_plazo;
+    pthread_create(&hilo_largo_plazo, NULL, planificador_largo_plazo, scheduler);
+    pthread_create(&hilo_corto_plazo, NULL, planificador_corto_plazo, scheduler);
+    pthread_detach(hilo_largo_plazo);
+    pthread_detach(hilo_corto_plazo);
 
     server_fd = iniciar_servidor(logger, puertoks_sv); //inicia el servidor para recibir conexiones de CPU e IO
 
