@@ -13,11 +13,11 @@
 
 typedef enum
 {
-    CPU = 1,
+    CPU              = 1,
     KERNEL_SCHEDULER = 2,
-    MEMORY_STICK = 3,
-    SWAP = 4,
-    IO = 5
+    MEMORY_STICK     = 3,
+    SWAP             = 4,
+    IO               = 5
 } t_modulo;
 
 typedef struct
@@ -26,11 +26,10 @@ typedef struct
     t_log *logger;
 } t_args_cliente;
 
-/**
-* @brief Imprime un saludo por consola
-* @param quien Módulo desde donde se llama a la función
-* @return No devuelve nada
-*/
+ 
+#define RESP_OK  ((int8_t)0)
+#define RESP_ERR ((int8_t)-1)
+
 void saludar(char* quien);
 t_log* iniciar_logger(char*,char*);
 t_config* iniciar_config(char*);
