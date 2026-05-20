@@ -14,7 +14,40 @@
 #include <unistd.h>
 #include <semaphore.h>
 
+// identificación de operaciones
+typedef enum {
+    FETCH,
+    EXECUTE,
+    LECTURA,
+    ESCRITURA,
+    DESALOJO_SLEEP,
+    DESALOJO_EXIT,
+    // Códigos genéricos
+    MENSAJE,
+    PAQUETE,
+    CREAR_PROCESO,
+    //FINALIZAR_PROCESO,
+    //CREAR_SEGMENTO,
+    //ELIMINAR_SEGMENTO
+} op_code;
 
+//Instrucciones
+typedef enum {
+    SET,
+    SUM,
+    SUB,
+    JNZ,
+    SLEEP,
+    EXIT,
+    UNKNOWN
+} t_instrucciones;
+
+// registros
+typedef struct {
+    uint32_t PC;      // Program Counter
+    uint8_t AX, BX, CX, DX; // Registros de 1 byte
+    uint32_t EAX, EBX, ECX, EDX, SI, DI; // Registros extendidos - 4 bytes
+} t_registros;
 typedef enum
 {
     CPU = 1,
@@ -43,13 +76,6 @@ typedef enum {
     } t_estado;
 
     typedef struct {
-    uint32_t PC;
-    uint8_t  AX, BX, CX, DX;
-    uint32_t EAX, EBX, ECX, EDX;
-    uint32_t SI, DI;
-    } t_registros;
-
-    typedef struct {
     uint32_t pid;           // ID del proceso [cite: 176]
     uint32_t prioridad;     // Para algoritmos de prioridad y CMN [cite: 111, 113]
     t_estado estado;        // Estado actual dentro de los 7 estados 
@@ -63,16 +89,8 @@ typedef struct
     int cliente_fd;
     t_log *logger;
 } t_args_cliente;
-typedef enum
-{
-    // Códigos genéricos
-    MENSAJE,
-    PAQUETE,
-    CREAR_PROCESO,
-    //FINALIZAR_PROCESO,
-    //CREAR_SEGMENTO,
-    //ELIMINAR_SEGMENTO
-} op_code;
+
+
 typedef struct
 {
     uint32_t size;
