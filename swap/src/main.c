@@ -115,5 +115,4 @@ int main(int argc, char *argv[])
     config_destroy(config);
     log_destroy(logger);
     return 0;
-
 }
