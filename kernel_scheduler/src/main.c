@@ -19,7 +19,8 @@ int main(int argc, char *argv[])
     //colas 
     t_queue* nuevo = queue_create();
     t_queue* listo = queue_create();
-   
+    t_queue* bloqueados_sleep = queue_create();
+
     int conexion; //socket para conectarse al kernel memory
     char *ip;
     char *puertokm;
@@ -54,6 +55,7 @@ int main(int argc, char *argv[])
 
         scheduler->nuevo = nuevo;
         scheduler->listo = listo;
+        scheduler->bloqueados_sleep = bloqueados_sleep;
         scheduler->logger = logger;
         scheduler->algoritmo = algoritmo;
         scheduler->quantum = quantum;
@@ -61,11 +63,13 @@ int main(int argc, char *argv[])
 
         pthread_mutex_init(&scheduler->mutex_new, NULL);
         pthread_mutex_init(&scheduler->mutex_ready, NULL);
+        pthread_mutex_init(&scheduler->mutex_block, NULL);
         sem_init(&scheduler->sem_new, 0, 0); 
         //Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor 
         //hacer sem_post(&sem_new) cada vez que agregan un PCB a NEW.
         sem_init(&scheduler->sem_ready, 0, 0);
         sem_init(&scheduler->sem_cpu_libre, 0, 1);//arranca en 1 por ser simulacion, dsp vemos
+        sem_init(&scheduler->sem_block, 0, 0);
     // handshake
     conexion = crear_conexion(ip, puertokm);
 

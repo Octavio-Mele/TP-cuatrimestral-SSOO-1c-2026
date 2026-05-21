@@ -66,12 +66,13 @@ void* planificador_corto_plazo(void* arg)
         if (strcmp(scheduler->algoritmo, "FIFO") == 0) {
             log_info(scheduler->logger, "## (%u) Ejecutando por FIFO", pcb_a_ejecutar->pid);
 
-                        enviar_proceso_a_cpu(scheduler->socket_cpu, pcb_a_ejecutar);
+            enviar_proceso_a_cpu(scheduler->socket_cpu, pcb_a_ejecutar);
+            recibir_contexto_cpu(scheduler, pcb_a_ejecutar);
         }
         else if (strcmp(scheduler->algoritmo, "RR") == 0) {
             log_info(scheduler->logger, "## (%u) Ejecutando por RR con quantum %d ms",
-                     pcb_a_ejecutar->pid,
-                     scheduler->quantum);
+            pcb_a_ejecutar->pid,
+            scheduler->quantum);
 
             usleep(scheduler->quantum * 1000);
 
@@ -99,4 +100,73 @@ void* planificador_corto_plazo(void* arg)
     }
 
     return NULL;
+}
+void recibir_contexto_cpu(t_scheduler* scheduler, t_pcb* pcb)
+{
+    int8_t motivo;
+    uint32_t pid;
+    uint32_t parametro_extra;
+    t_registros registros_actualizados;
+
+    recv(scheduler->socket_cpu, &motivo, sizeof(int8_t), MSG_WAITALL);
+    recv(scheduler->socket_cpu, &pid, sizeof(uint32_t), MSG_WAITALL);
+    recv(scheduler->socket_cpu, &parametro_extra, sizeof(uint32_t), MSG_WAITALL);
+    recv(scheduler->socket_cpu, &registros_actualizados, sizeof(t_registros), MSG_WAITALL);
+
+    pcb->registros = registros_actualizados;
+
+    if (motivo == DESALOJO_SLEEP) {
+        bloquear_por_sleep(scheduler, pcb, parametro_extra);
+    }
+    else if (motivo == DESALOJO_EXIT) {
+        t_estado estado_anterior = pcb->estado;
+        pcb->estado = EXIT_STATE;
+
+        log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+                 pcb->pid,
+                 estado_a_string[estado_anterior],
+                 estado_a_string[pcb->estado]);
+
+        sem_post(&scheduler->sem_cpu_libre);
+    }
+}
+void bloquear_por_sleep(t_scheduler* scheduler, t_pcb* pcb, uint32_t tiempo_sleep)
+{
+    t_estado estado_anterior = pcb->estado;
+    pcb->estado = BLOCK;
+
+    log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+             pcb->pid,
+             estado_a_string[estado_anterior],
+             estado_a_string[pcb->estado]);
+
+    pthread_mutex_lock(&scheduler->mutex_block);
+    queue_push(scheduler->bloqueados_sleep, pcb);
+    pthread_mutex_unlock(&scheduler->mutex_block);
+
+    sem_post(&scheduler->sem_block);
+
+    usleep(tiempo_sleep * 1000);
+
+    pthread_mutex_lock(&scheduler->mutex_block);
+    queue_pop(scheduler->bloqueados_sleep);
+    pthread_mutex_unlock(&scheduler->mutex_block);
+
+    estado_anterior = pcb->estado;
+    pcb->estado = READY;
+
+    log_info(scheduler->logger, "## (%u) finalizó IO y pasa a READY",
+             pcb->pid);
+
+    log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+             pcb->pid,
+             estado_a_string[estado_anterior],
+             estado_a_string[pcb->estado]);
+
+    pthread_mutex_lock(&scheduler->mutex_ready);
+    queue_push(scheduler->listo, pcb);
+    pthread_mutex_unlock(&scheduler->mutex_ready);
+
+    sem_post(&scheduler->sem_cpu_libre);
+    sem_post(&scheduler->sem_ready);
 }

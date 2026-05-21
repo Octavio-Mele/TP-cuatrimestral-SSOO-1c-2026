@@ -52,7 +52,9 @@ int main(int argc, char *argv[])
 
    
 
-    atender_solicitud_io(conexion,logger);
+   while (true) {
+    atender_solicitud_io(conexion, logger);
+}
 
   
     config_destroy(config);
