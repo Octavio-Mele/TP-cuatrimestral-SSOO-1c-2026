@@ -11,8 +11,8 @@ pthread_mutex_t mutex_procesos = PTHREAD_MUTEX_INITIALIZER;
 char     *scripts_basepath;
 uint32_t  instruction_delay_ms;
 
-//busca el proceso por su id
-static t_proceso_km *buscar_proceso(uint32_t pid) {
+//buscar el proceso por su id
+t_proceso_km *buscar_proceso(uint32_t pid) {
     for (int i = 0; i < list_size(lista_procesos); i++) {
         t_proceso_km *p = list_get(lista_procesos, i);
         if (p->pid == pid) return p;
@@ -20,65 +20,278 @@ static t_proceso_km *buscar_proceso(uint32_t pid) {
     return NULL;
 }
 
-//libera el proceso con sus instrucciones
+//liberar el proceso con sus instrucciones
 static void liberar_proceso(t_proceso_km *p) {
     liberar_instrucciones(p->instrucciones);
     free(p);
 }
 
-//crea un proceso
+//crear un proceso
 void op_create_process(int fd, t_log *logger) {
     uint32_t pid;
     recv(fd, &pid, sizeof(uint32_t), MSG_WAITALL);
 
+    //recibe path relativo (path del archivo de instrucciones)
     uint32_t len_path;
     recv(fd, &len_path, sizeof(uint32_t), MSG_WAITALL);
     char *path_relativo = malloc(len_path);
     recv(fd, path_relativo, len_path, MSG_WAITALL);
 
+    //arma el path completo: basepath + "/" + path_relativo
+    char *path_completo = malloc(strlen(scripts_basepath) + 1 + len_path + 1);
+    sprintf(path_completo, "%s/%s", scripts_basepath, path_relativo);
+    free(path_relativo);
+
+    //carga las instrucciones del archivo
+    char **instrucciones = cargar_instrucciones(path_completo);
+    free(path_completo);
+
+    if (!instrucciones) {
+        log_error(logger, "No se pudo abrir el script del PID %u", pid);
+        int8_t err = RESP_ERR;
+        send(fd, &err, sizeof(int8_t), 0);
+        return;
+    }
+
+    t_proceso_km *p = malloc(sizeof(t_proceso_km));
+    p->pid = pid;
+    p->instrucciones = instrucciones;
+
+    pthread_mutex_lock(&mutex_procesos);
+    list_add(lista_procesos, p);
+    pthread_mutex_unlock(&mutex_procesos);
+
+    log_info(logger, "## PID: %u - Proceso Creado", pid);
+    int8_t ok = RESP_OK;
+    send(fd, &ok, sizeof(int8_t), 0);
+}
+
+//obtener instruccion
+void op_get_instruction (int fd, t_log *logger){
+    
+    uint32_t pid, pc;
+    recv(fd, &pid, sizeof(uint32_t), MSG_WAITALL);
+    recv(fd, &pc,  sizeof(uint32_t), MSG_WAITALL);
+
+    if (instruction_delay_ms > 0)
+    usleep(instruction_delay_ms * 1000);
+
+    pthread_mutex_lock(&mutex_procesos);
+    t_proceso_km *p = buscar_proceso(pid);
+
+    char *instruccion = NULL;
+    if (p && p->instrucciones[pc] != NULL)
+        instruccion = strdup(p->instrucciones[pc]);
+    pthread_mutex_unlock(&mutex_procesos);
+
+    uint32_t len = (uint32_t)(strlen(instruccion) + 1);
+    send(fd, &len, sizeof(uint32_t), 0);
+    send(fd, instruccion, len, 0);
+    free(instruccion);
+
+    if (!instruccion) {
+        log_error(logger, "PID %u: instruccion %u no encontrada", pid, pc);
+        uint32_t len = 1;
+        send(fd, &len, sizeof(uint32_t), 0);
+        send(fd, "", 1, 0);
+        return;
+    }
+
+    log_info(logger, "## PID: %u - Obtener instruccion: %u - Instruccion: %s",
+             pid, pc, instruccion);
+ 
+    uint32_t len = (uint32_t)(strlen(instruccion) + 1);
+    send(fd, &len, sizeof(uint32_t), 0);
+    send(fd, instruccion, len, 0);
+    free(instruccion);
+}
+
+//liberar espacio
+void op_get_free_space(int fd) {
+    uint32_t espacio_mock = 999999;
+    send(fd, &espacio_mock, sizeof(uint32_t), 0);
+}
+
+//leer memoria
+void op_read_mem(int fd, t_log *logger) {
+    uint32_t pid, dir_logica, tamanio;
+    recv(fd, &pid,        sizeof(uint32_t), MSG_WAITALL);
+    recv(fd, &dir_logica, sizeof(uint32_t), MSG_WAITALL);
+    recv(fd, &tamanio,    sizeof(uint32_t), MSG_WAITALL);
+ 
+    log_info(logger, "## PID: %u - Lectura - Dir. Fisica: %u - Tamanio: %u",
+             pid, dir_logica, tamanio);
+ 
+    int8_t ok = RESP_OK;
+    send(fd, &ok, sizeof(int8_t), 0);
+}
+
+//escribir memoria
+void op_write_mem(int fd, t_log *logger) {
+    uint32_t pid, dir_logica, tamanio;
+    recv(fd, &pid,        sizeof(uint32_t), MSG_WAITALL);
+    recv(fd, &dir_logica, sizeof(uint32_t), MSG_WAITALL);
+    recv(fd, &tamanio,    sizeof(uint32_t), MSG_WAITALL);
+ 
+    if (tamanio > 0) {
+        uint8_t *data = malloc(tamanio);
+        recv(fd, data, tamanio, MSG_WAITALL);
+        free(data);
+    }
+ 
+    log_info(logger, "## PID: %u - Escritura - Dir. Fisica: %u - Tamanio: %u",
+             pid, dir_logica, tamanio);
+ 
+    int8_t ok = RESP_OK;
+    send(fd, &ok, sizeof(int8_t), 0);
+}
+
+//terminar proceso
+void op_end_process(int fd, t_log *logger) {
+    uint32_t pid;
+    recv(fd, &pid, sizeof(uint32_t), MSG_WAITALL);
+ 
+    pthread_mutex_lock(&mutex_procesos);
+    for (int i = 0; i < list_size(lista_procesos); i++) {
+        t_proceso_km *p = list_get(lista_procesos, i);
+        if (p->pid == pid) {
+            list_remove(lista_procesos, i);
+            liberar_proceso(p);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_procesos);
+ 
+    log_info(logger, "## PID: %u - Proceso finalizado", pid);
+ 
+    int8_t ok = RESP_OK;
+    send(fd, &ok, sizeof(int8_t), 0);
+}
+ 
+//loop de operaciones
+typedef struct {
+    int    fd;
+    t_log *logger;
+} t_args_ops;
+
+void *loop_operaciones(void *arg) {
+    t_args_ops *datos = (t_args_ops *)arg;
+    int    fd     = datos->fd;
+    t_log *logger = datos->logger;
+    free(datos);
+ 
+    int8_t op;
+    while (recv(fd, &op, sizeof(int8_t), MSG_WAITALL) > 0) {
+        switch ((t_op_km)op) {
+            case OP_KM_CREATE_PROCESS:  op_create_process(fd, logger);  break;
+            case OP_KM_GET_INSTRUCTION: op_get_instruction(fd, logger); break;
+            case OP_KM_GET_FREE_SPACE:  op_get_free_space(fd);          break;
+            case OP_KM_READ_MEM:        op_read_mem(fd, logger);        break;
+            case OP_KM_WRITE_MEM:       op_write_mem(fd, logger);       break;
+            case OP_KM_END_PROCESS:     op_end_process(fd, logger);     break;
+            default:
+                log_warning(logger, "Op-code desconocido: %d", (int)op);
+                break;
+        }
+    }
+ 
+    close(fd);
+    return NULL;
+}
+
+//asignar cliente
+void despachar_cliente(int cliente_fd, t_log *logger) {
+    int8_t tipo_modulo;
+    recv(cliente_fd, &tipo_modulo, sizeof(int8_t), MSG_WAITALL);
+
+    int8_t ok = RESP_OK;
+
+    switch (tipo_modulo) {
+    
+            case CPU: {
+                int32_t id_cpu;
+                recv(cliente_fd, &id_cpu, sizeof(int32_t), MSG_WAITALL);
+                log_info(logger, "## CPU %d Conectada", id_cpu);
+                send(cliente_fd, &ok, sizeof(int8_t), 0);
+    
+                t_args_ops *args = malloc(sizeof(t_args_ops));
+                args->fd     = cliente_fd;
+                args->logger = logger;
+                pthread_t hilo;
+                pthread_create(&hilo, NULL, loop_operaciones, args);
+                pthread_detach(hilo);
+                break;
+            }
+    
+            case KERNEL_SCHEDULER: {
+                log_info(logger, "## Kernel Scheduler Conectado - FD del socket: %d", cliente_fd);
+                send(cliente_fd, &ok, sizeof(int8_t), 0);
+    
+                t_args_ops *args = malloc(sizeof(t_args_ops));
+                args->fd     = cliente_fd;
+                args->logger = logger;
+                pthread_t hilo;
+                pthread_create(&hilo, NULL, loop_operaciones, args);
+                pthread_detach(hilo);
+                break;
+            }
+    
+            case MEMORY_STICK: {
+                uint32_t tamanio;
+                recv(cliente_fd, &tamanio, sizeof(uint32_t), MSG_WAITALL);
+                log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio);
+                send(cliente_fd, &ok, sizeof(int8_t), 0);
+                break;
+            }
+    
+            case SWAP: {
+                uint32_t block_size, swap_size;
+                recv(cliente_fd, &block_size, sizeof(uint32_t), MSG_WAITALL);
+                recv(cliente_fd, &swap_size,  sizeof(uint32_t), MSG_WAITALL);
+                log_info(logger, "## SWAP conectado - Block size: %u - Swap size: %u",
+                        block_size, swap_size);
+                send(cliente_fd, &ok, sizeof(int8_t), 0);
+                break;
+            }
+    
+            case IO: {
+                log_info(logger, "## IO conectada - FD: %d", cliente_fd);
+                send(cliente_fd, &ok, sizeof(int8_t), 0);
+                break;
+            }
+    
+            default:
+                log_warning(logger, "Modulo desconocido en socket %d", cliente_fd);
+                close(cliente_fd);
+                break;
+        }
+
 }
 
 int main(int argc, char *argv[])
 {
-    char *ip;
-    char *puertokm_sv;
-    int server_fd;
-    int cliente_fd;
+    t_log *logger = iniciar_logger("kernel_memory.log", "kmemory");
+    t_config *config = iniciar_config("kernel_memory.config");
 
-    t_log *logger;
-
-    t_config *config;
-
-    // logger
-    logger = iniciar_logger("kernel_memory.log", "kmemory");
-
-    // config
-    config = iniciar_config("kernel_memory.config");
-    ip = config_get_string_value(config, "IP");
-    puertokm_sv = config_get_string_value(config, "PUERTOKM_SV");
-
-    // server
-    server_fd = iniciar_servidor(logger, puertokm_sv);
-
-    while (true)
-
-    {
-        cliente_fd = esperar_cliente(logger, server_fd);
-        if (cliente_fd == -1)
-            continue;
-
-        pthread_t hilo_cliente;
-        t_args_cliente *datos = malloc(sizeof(t_args_cliente));
-        datos->cliente_fd = cliente_fd;
-        datos->logger = logger;
-
-        pthread_create(&hilo_cliente, NULL, atender_cliente, datos);
-        pthread_detach(hilo_cliente);
+    char *puertokm_sv    = config_get_string_value(config, "PUERTOKM_SV");
+    scripts_basepath     = config_get_string_value(config, "SCRIPTS_BASEPATH");
+    instruction_delay_ms = (uint32_t)config_get_int_value(config, "INSTRUCTION_DELAY");
+ 
+    lista_procesos = list_create();
+ 
+    int server_fd = iniciar_servidor(logger, puertokm_sv);
+    
+    while (true) {
+        int cliente_fd = esperar_cliente(logger, server_fd);
+        if (cliente_fd == -1) continue;
+ 
+        despachar_cliente(cliente_fd, logger);
     }
 
-    close(cliente_fd);
     close(server_fd);
+    list_destroy_and_destroy_elements(lista_procesos, (void *)liberar_proceso);
     config_destroy(config);
     log_destroy(logger);
     return 0;
+
 }
