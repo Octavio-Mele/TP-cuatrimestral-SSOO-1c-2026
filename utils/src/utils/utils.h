@@ -51,11 +51,11 @@ typedef struct {
 } t_registros;
 typedef enum
 {
-    CPU = 1,
+    CPU              = 1,
     KERNEL_SCHEDULER = 2,
-    MEMORY_STICK = 3,
-    SWAP = 4,
-    IO = 5
+    MEMORY_STICK     = 3,
+    SWAP             = 4,
+    IO               = 5
 } t_modulo;
 
 typedef enum
@@ -90,6 +90,10 @@ typedef struct
     int cliente_fd;
     t_log *logger;
 } t_args_cliente;
+
+ 
+#define RESP_OK  ((int8_t)0)
+#define RESP_ERR ((int8_t)-1)
 
 
 typedef struct
