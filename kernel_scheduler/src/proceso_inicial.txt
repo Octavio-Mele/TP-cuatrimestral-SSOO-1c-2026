@@ -1,0 +1,3 @@
+SET AX 5
+SUM AX AX
+EXIT
