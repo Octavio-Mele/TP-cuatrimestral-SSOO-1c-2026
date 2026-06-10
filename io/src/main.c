@@ -35,7 +35,7 @@ int main(int argc, char *argv[])
         return 1;
     }
     // config
-    config = iniciar_config("io.config");
+    config = iniciar_config(argv[1]);
     ip = config_get_string_value(config, "IP");
     puertoks = config_get_string_value(config, "PUERTOKS");
     

@@ -19,7 +19,7 @@ int main(int argc, char *argv[])
     //colas 
     t_queue* nuevo = queue_create();
     t_queue* listo = queue_create();
-    t_queue* bloqueados_sleep = queue_create();
+    t_list* colas_io = list_create();
 
     int conexion; //socket para conectarse al kernel memory
     char *ip;
@@ -55,7 +55,8 @@ int main(int argc, char *argv[])
 
         scheduler->nuevo = nuevo;
         scheduler->listo = listo;
-        scheduler->bloqueados_sleep = bloqueados_sleep;
+        scheduler->colas_io = colas_io;
+        inicializar_colas_io(scheduler);
         scheduler->logger = logger;
         scheduler->algoritmo = algoritmo;
         scheduler->quantum = quantum;
@@ -63,13 +64,12 @@ int main(int argc, char *argv[])
 
         pthread_mutex_init(&scheduler->mutex_new, NULL);
         pthread_mutex_init(&scheduler->mutex_ready, NULL);
-        pthread_mutex_init(&scheduler->mutex_block, NULL);
+        pthread_mutex_init(&scheduler->mutex_io, NULL);
         sem_init(&scheduler->sem_new, 0, 0); 
         //Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor 
         //hacer sem_post(&sem_new) cada vez que agregan un PCB a NEW.
         sem_init(&scheduler->sem_ready, 0, 0);
         sem_init(&scheduler->sem_cpu_libre, 0, 1);//arranca en 1 por ser simulacion, dsp vemos
-        sem_init(&scheduler->sem_block, 0, 0);
     // handshake
     conexion = crear_conexion(ip, puertokm);
 
@@ -82,8 +82,7 @@ int main(int argc, char *argv[])
         log_info(logger, "## Conectado al Kernel Memory");
 
         t_pcb* pcb_inicial = malloc(sizeof(t_pcb));
-        pcb_inicial->pid = 0;
-        pcb_inicial->prioridad = 0;
+        pcb_inicial->pid = 0; //esta hardcodeado, cuando laburemos con prioridades, hay q cambiarlo!!        pcb_inicial->prioridad = 0;
         pcb_inicial->estado = NEW;
         memset(&pcb_inicial->registros, 0, sizeof(t_registros));
         pcb_inicial->tabla_segmentos = list_create();
@@ -161,4 +160,3 @@ int main(int argc, char *argv[])
     log_destroy(logger);
     return 0;
 }
-//hola

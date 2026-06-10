@@ -235,17 +235,11 @@ void* atender_cliente(void* arg)
             int8_t tipo_io;
             recv(cliente_fd, &tipo_io, sizeof(int8_t), MSG_WAITALL);
 
+            registrar_io(scheduler, cliente_fd, tipo_io);
+
             send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
-
-            enviar_solicitud_io(cliente_fd, tipo_io, logger);
-
-            char* respuesta_io = recibir_respuesta_io(cliente_fd);
-            if (respuesta_io != NULL) {
-            log_info(logger, "## Respuesta de IO: %s", respuesta_io);
-            free(respuesta_io);
-            }
             break;
-         default:
+        default:
             log_warning(logger, "Módulo desconocido en socket %d", cliente_fd);
             close(cliente_fd);
             break;
@@ -303,19 +297,19 @@ void enviar_solicitud_io(int socket_io, t_tipo_io tipo_io, t_log* logger)
     switch(tipo_io)
     {
         case TIPO_IO_STDIN: {
-            char* mensaje = "Ingrese un valor por STDIN";
+            char* mensaje = mensaje_recibido_desde_cpu_o_kernel;//ver con cpu o kernel dsp (creo q es solo cpu pero bueno dsp vemos)
             agregar_a_paquete(paquete, mensaje, strlen(mensaje) + 1);
             break;
         }
 
         case TIPO_IO_STDOUT: {
-            char* mensaje = "Mensaje enviado desde Kernel Scheduler";
+            char* mensaje = mensaje_recibido_desde_cpu_o_kernel; //ver
             agregar_a_paquete(paquete, mensaje, strlen(mensaje) + 1);
             break;
         }
 
         case TIPO_IO_SLEEP: {
-            int tiempo_ms = 5000; // 5 segundos hardcodeados para probar SLEEP
+            int tiempo_ms = tiempo_recibido_desde_cpu_o_kernel;//ver
             agregar_a_paquete(paquete, &tiempo_ms, sizeof(int));
             log_info(logger, "## Enviando solicitud SLEEP por %d ms", tiempo_ms);
             break;
