@@ -129,6 +129,12 @@ void recibir_contexto_cpu(t_scheduler* scheduler, t_pcb* pcb)
     if (motivo == DESALOJO_SLEEP) {
         bloquear_por_io(scheduler, pcb, TIPO_IO_SLEEP, *parametro_extra);
     }
+    else if (motivo == DESALOJO_STDIN) {
+        bloquear_por_io(scheduler, pcb, TIPO_IO_STDIN, *parametro_extra);
+    }
+    else if (motivo == DESALOJO_STDOUT) {
+        bloquear_por_io(scheduler, pcb, TIPO_IO_STDOUT, *parametro_extra);
+    }
     else if (motivo == DESALOJO_EXIT) {
         t_estado estado_anterior = pcb->estado;
         pcb->estado = EXIT_STATE;
@@ -267,7 +273,9 @@ void* worker_cola_io(void* arg)
         t_pedido_io* pedido = queue_pop(cola_io->pedidos);
         pthread_mutex_unlock(&cola_io->mutex_cola);
 
-        
+        while (!cola_io->io_conectada || cola_io->socket_io == -1) {
+            usleep(100 * 1000);
+        }
         enviar_solicitud_io(cola_io->socket_io, pedido->tipo, pedido->parametro, scheduler->logger);
 
         char* respuesta = recibir_respuesta_io(cola_io->socket_io);

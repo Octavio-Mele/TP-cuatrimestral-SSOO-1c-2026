@@ -1,20 +1,15 @@
 #include <utils/utils.h>
 #include <utils_scheduler.h>
 
+
 //-se conecta como cliente al kernel memory
 //-levanta un servidor para CPU e IO
 //-atiende cada conexion entrante en un hilo separado
 
 int main(int argc, char *argv[])
 {
-    if (argc < 3) {
-        printf("Uso: %s [Archivo Config] [Path Proceso Inicial]\n", argv[0]);
-        return EXIT_FAILURE;
-    }
-
     char* path_config = argv[1];
-    char* path_proceso_inicial = argv[2];
-
+    
     
     //colas 
     t_queue* nuevo = queue_create();
@@ -82,7 +77,24 @@ int main(int argc, char *argv[])
         log_info(logger, "## Conectado al Kernel Memory");
 
         t_pcb* pcb_inicial = malloc(sizeof(t_pcb));
-        pcb_inicial->pid = 0; //esta hardcodeado, cuando laburemos con prioridades, hay q cambiarlo!!        pcb_inicial->prioridad = 0;
+        for (int i = 2; i < argc; i++) {
+            t_pcb* pcb = malloc(sizeof(t_pcb));
+            pcb->pid = (uint32_t)(i - 2);
+            pcb->prioridad = 0;
+            pcb->estado = NEW;
+            memset(&pcb->registros, 0, sizeof(t_registros));
+            pcb->tabla_segmentos = list_create();
+
+            enviar_creacion_proceso_a_memoria(conexion, pcb->pid, argv[i]);
+
+            log_info(logger, "## (%u) Se crea el proceso - Estado: NEW", pcb->pid);
+
+            pthread_mutex_lock(&scheduler->mutex_new);
+            queue_push(scheduler->nuevo, pcb);
+            pthread_mutex_unlock(&scheduler->mutex_new);
+
+            sem_post(&scheduler->sem_new);
+        } //ver
         pcb_inicial->estado = NEW;
         memset(&pcb_inicial->registros, 0, sizeof(t_registros));
         pcb_inicial->tabla_segmentos = list_create();

@@ -247,32 +247,7 @@ void* atender_cliente(void* arg)
 
     return NULL;
 }
-/*void atender_io(int cliente_fd, t_log* logger)
-{
-    int8_t tipo_io;
 
-    recv(cliente_fd, &tipo_io, sizeof(int8_t), MSG_WAITALL);
-
-    switch(tipo_io)
-    {
-        case TIPO_IO_STDIN:
-            log_info(logger, "## IO STDIN conectada");
-            break;
-
-        case TIPO_IO_STDOUT:
-            log_info(logger, "## IO STDOUT conectada");
-            break;
-
-        case TIPO_IO_SLEEP:
-            log_info(logger, "## IO SLEEP conectada");
-
-            break;
-
-        default:
-            log_warning(logger, "Tipo de IO desconocido: %d", tipo_io);
-            break;
-    }
-}*/
 char* tipo_io_to_string(t_tipo_io tipo_io)
 {
     switch(tipo_io)
@@ -401,6 +376,7 @@ void atender_solicitud_io(int socket_scheduler, t_log* logger)
 
     list_destroy_and_destroy_elements(parametros, free);
 }
+
 void enviar_respuesta_io(int socket_scheduler, t_tipo_io tipo_io, char* respuesta)
 {
     t_paquete* paquete = crear_paquete(tipo_io);
@@ -410,6 +386,7 @@ void enviar_respuesta_io(int socket_scheduler, t_tipo_io tipo_io, char* respuest
 
     eliminar_paquete(paquete);
 }
+
 void atender_kernel_scheduler(int cliente_fd, t_log* logger)
 {
     log_info(logger, "## Kernel Scheduler conectado");

@@ -23,6 +23,8 @@ typedef enum {
     ESCRITURA,
     DESALOJO_SLEEP,
     DESALOJO_EXIT,
+    DESALOJO_STDIN,
+    DESALOJO_STDOUT,
     // Códigos genéricos
     MENSAJE,
     PAQUETE,
@@ -40,6 +42,8 @@ typedef enum {
     SUB,
     JNZ,
     SLEEP,
+    STDIN,
+    STDOUT,
     EXIT,
     UNKNOWN
 } t_instrucciones;

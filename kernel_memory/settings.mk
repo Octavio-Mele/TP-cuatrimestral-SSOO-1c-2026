@@ -3,7 +3,7 @@ LIBS=utils commons pthread readline m
 
 # Custom libraries' paths
 SHARED_LIBPATHS=
-STATIC_LIBPATHS=../utils
+STATIC_LIBPATHS=../utils  ../swap
 
 # Compiler flags
 CDEBUG=-g -Wall -DDEBUG -fdiagnostics-color=always

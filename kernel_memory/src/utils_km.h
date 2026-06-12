@@ -1,6 +1,9 @@
 #ifndef KERNEL_MEMORY_H_
 #define KERNEL_MEMORY_H_
 #include <stdint.h>
+#include <stdbool.h>
+#include <commons/log.h>
+#include <commons/collections/list.h>
 
 typedef enum { //ver y lo sacamos 
     OP_KM_CREATE_PROCESS  = 20,

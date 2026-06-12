@@ -56,7 +56,19 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros* regist
                 devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SLEEP, tiempo_sleep);
                 esta_activo = false; //Salimos del ciclo de instrucción
                 break;
+            case STDIN:
+                log_info(logger, "## PID: %u - Ejecutando: STDIN", pid);
+                registros->PC++;
+                devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_STDIN, 0);
+                esta_activo = false;
+                break;
 
+            case STDOUT:
+                log_info(logger, "## PID: %u - Ejecutando: STDOUT", pid);
+                registros->PC++;
+                devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_STDOUT, 0);
+                esta_activo = false;
+                break;
             case EXIT:
                 log_info(logger, "## PID: %u - Ejecutando: EXIT", pid);
                 registros->PC++; //aunque el proceso termina, lo incrementamos por consistencia
@@ -89,6 +101,8 @@ t_instrucciones filtrar_instruccion(char* texto_instruccion){
     if (strcmp(texto_instruccion, "SUB") == 0) return SUB;
     if (strcmp(texto_instruccion, "JNZ") == 0) return JNZ;
     if (strcmp(texto_instruccion, "SLEEP") == 0) return SLEEP;
+    if (strcmp(texto_instruccion, "STDIN") == 0) return STDIN;
+    if (strcmp(texto_instruccion, "STDOUT") == 0) return STDOUT;
     if (strcmp(texto_instruccion, "EXIT") == 0) return EXIT;
     return UNKNOWN;
 }
