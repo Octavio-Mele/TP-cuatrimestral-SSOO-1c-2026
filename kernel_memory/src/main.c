@@ -64,23 +64,15 @@ int contar_instrucciones(char **instrucciones) {
 }
 
 //crear un proceso
-void op_create_process(int fd, t_log *logger) {
-    uint32_t pid;
-    recv(fd, &pid, sizeof(uint32_t), MSG_WAITALL);
+void op_create_process(t_list* valores, int fd, t_log *logger) {
+    uint32_t* pid_recibido = list_get(valores, 0);
+    char* path_relativo = list_get(valores, 1);
 
-    //recibe path relativo (path del archivo de instrucciones)
-    uint32_t len_path;
-    recv(fd, &len_path, sizeof(uint32_t), MSG_WAITALL);
+    uint32_t pid = *pid_recibido;
 
-    char *path_relativo = malloc(len_path);
-    recv(fd, path_relativo, len_path, MSG_WAITALL);
-
-    //arma el path completo: basepath + "/" + path_relativo
-    char *path_completo = malloc(strlen(scripts_basepath) + 1 + len_path + 1);
+    char *path_completo = malloc(strlen(scripts_basepath) + 1 + strlen(path_relativo) + 1);
     sprintf(path_completo, "%s/%s", scripts_basepath, path_relativo);
-    free(path_relativo);
 
-    //carga las instrucciones del archivo
     char **instrucciones = load_instructions(path_completo);
     free(path_completo);
 
@@ -101,20 +93,22 @@ void op_create_process(int fd, t_log *logger) {
     pthread_mutex_unlock(&mutex_procesos);
 
     log_info(logger, "## PID: %u - Proceso Creado", pid);
-    int8_t ok = RESP_OK;
 
+    int8_t ok = RESP_OK;
     send(fd, &ok, sizeof(int8_t), 0);
 }
 
 //obtener instruccion
-void op_get_instruction (int fd, t_log *logger){
-    
-    uint32_t pid, pc;
-    recv(fd, &pid, sizeof(uint32_t), MSG_WAITALL);
-    recv(fd, &pc,  sizeof(uint32_t), MSG_WAITALL);
+void op_get_instruction(t_list* valores, int fd, t_log *logger) {
+    uint32_t* pid_recibido = list_get(valores, 0);
+    uint32_t* pc_recibido = list_get(valores, 1);
 
-    if (instruction_delay_ms > 0)
-    usleep(instruction_delay_ms * 1000);
+    uint32_t pid = *pid_recibido;
+    uint32_t pc = *pc_recibido;
+
+    if (instruction_delay_ms > 0) {
+        usleep(instruction_delay_ms * 1000);
+    }
 
     pthread_mutex_lock(&mutex_procesos);
 
@@ -139,7 +133,7 @@ void op_get_instruction (int fd, t_log *logger){
     }
 
     log_info(logger, "## PID: %u - Obtener instruccion: %u - Instruccion: %s", pid, pc, instruccion);
- 
+
     uint32_t len = strlen(instruccion) + 1;
 
     send(fd, &len, sizeof(uint32_t), 0);
@@ -213,25 +207,36 @@ void op_end_process(int fd, t_log *logger) {
 
 void *loop_operaciones(void *arg) {
     t_args_ops *datos = (t_args_ops *)arg;
-    int    fd     = datos->fd;
+    int fd = datos->fd;
     t_log *logger = datos->logger;
     free(datos);
- 
-    int8_t op;
-    while (recv(fd, &op, sizeof(int8_t), MSG_WAITALL) > 0) {
-        switch ((t_op_km)op) {
-            case OP_KM_CREATE_PROCESS:  op_create_process(fd, logger);  break;
-            case OP_KM_GET_INSTRUCTION: op_get_instruction(fd, logger); break;
-            case OP_KM_GET_FREE_SPACE:  op_get_free_space(fd);          break;
-            case OP_KM_READ_MEM:        op_read_mem(fd, logger);        break;
-            case OP_KM_WRITE_MEM:       op_write_mem(fd, logger);       break;
-            case OP_KM_END_PROCESS:     op_end_process(fd, logger);     break;
+
+    while (true) {
+        int op = recibir_operacion(fd);
+
+        if (op == -1) {
+            break;
+        }
+
+        t_list* valores = recibir_paquete(fd);
+
+        switch ((op_code)op) {
+            case CREAR_PROCESO:
+                op_create_process(valores, fd, logger);
+                break;
+
+            case FETCH:
+                op_get_instruction(valores, fd, logger);
+                break;
+
             default:
-                log_warning(logger, "Op-code desconocido: %d", (int)op);
+                log_warning(logger, "Op-code desconocido: %d", op);
                 break;
         }
+
+        list_destroy_and_destroy_elements(valores, free);
     }
- 
+
     close(fd);
     return NULL;
 }

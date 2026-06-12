@@ -146,11 +146,12 @@ int main(int argc, char *argv[])
         if (cliente_fd == -1)continue; //en caso de error, se corta aca
 
         pthread_t hilo_cliente; //identificador del hilo 
-        t_args_cliente* datos = malloc(sizeof(t_args_cliente));//se reserva memoria (no puede ser local pq el while sigue y se podrian pisar datos)
+        t_args_cliente_scheduler* datos = malloc(sizeof(t_args_cliente_scheduler));
         datos->cliente_fd = cliente_fd;
         datos->logger = logger;
+        datos->scheduler = scheduler;
 
-        pthread_create(&hilo_cliente, NULL, atender_cliente, datos); //crea el hilo (identificador, atributos por efecto, funcion q ejecuta, datos q recibe la funcion)
+        pthread_create(&hilo_cliente, NULL, atender_cliente_scheduler, datos);//crea el hilo (identificador, atributos por efecto, funcion q ejecuta, datos q recibe la funcion)
         pthread_detach(hilo_cliente);//para q cuando termine sus recursos se liberen solos.
     }
     

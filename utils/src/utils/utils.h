@@ -138,10 +138,9 @@ int recibir_operacion(int);
 void agregar_a_paquete(t_paquete*, void*, int);
 void enviar_paquete(t_paquete*, int);
 void eliminar_paquete(t_paquete*);void* serializar_paquete(t_paquete*, int);
-void enviar_solicitud_io(int, t_tipo_io, t_log*);
+void enviar_solicitud_io(int, t_tipo_io, uint32_t, t_log*);
 char* recibir_respuesta_io(int);
 void atender_solicitud_io(int, t_log*);
-void enviar_solicitud_io(int, t_tipo_io, t_log*);
 void enviar_respuesta_io(int, t_tipo_io, char*);
 void enviar_creacion_proceso_a_memoria(int , uint32_t , char* );
 #endif

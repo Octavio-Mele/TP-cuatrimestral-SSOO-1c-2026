@@ -38,7 +38,13 @@ typedef struct {
     t_scheduler* scheduler;
 } t_cola_io;
 
+typedef struct {
+    int cliente_fd;
+    t_log* logger;
+    t_scheduler* scheduler;
+} t_args_cliente_scheduler;
 
+void* atender_cliente_scheduler(void* arg);
 void* planificador_largo_plazo(void*);
 void* planificador_corto_plazo(void*);
 void enviar_proceso_a_cpu(int socket_cpu, t_pcb* pcb);

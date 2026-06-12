@@ -181,7 +181,7 @@ void devolver_contexto_al_kernel(int socket_kernel, uint32_t pid, t_registros* r
     //Agregado de PID, parámetro extra (en SLEEP el tiempo, en EXIT 0) y struct de registros completo
     agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
     agregar_a_paquete(paquete, &parametro_extra, sizeof(uint32_t));
-    agregar_a_paquete(paquete, registros, sizeof(uint32_t));
+    agregar_a_paquete(paquete, registros, sizeof(t_registros));
 
     //Envío del paquete y liberación de memoria
     enviar_paquete(paquete, socket_kernel);

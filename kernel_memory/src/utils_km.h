@@ -2,7 +2,7 @@
 #define KERNEL_MEMORY_H_
 #include <stdint.h>
 
-typedef enum {
+typedef enum { //ver y lo sacamos 
     OP_KM_CREATE_PROCESS  = 20,
     OP_KM_GET_INSTRUCTION = 21,
     OP_KM_GET_FREE_SPACE  = 22,
@@ -22,8 +22,8 @@ t_proceso_km *search_process(uint32_t pid);
 bool process_exists(uint32_t pid);
 void free_process(t_proceso_km *p);
 int contar_instrucciones(char **instrucciones);
-void op_create_process(int fd, t_log *logger);
-void op_get_instruction (int fd, t_log *logger);
+void op_create_process(t_list* valores, int fd, t_log *logger);
+void op_get_instruction(t_list* valores, int fd, t_log *logger);
 void op_get_free_space(int fd);
 void op_read_mem(int fd, t_log *logger);
 void op_write_mem(int fd, t_log *logger);
