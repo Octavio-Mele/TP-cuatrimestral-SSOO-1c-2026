@@ -7,10 +7,49 @@
 #include <string.h>
 #include <commons/log.h>
 #include <commons/config.h>
+#include <commons/collections/queue.h>
 #include <sys/socket.h>  
 #include <netdb.h>
 #include <pthread.h>
+#include <unistd.h>
+#include <semaphore.h>
+#include <stdbool.h>
 
+// identificación de operaciones
+typedef enum {
+    FETCH,
+    EXECUTE,
+    LECTURA,
+    ESCRITURA,
+    DESALOJO_SLEEP,
+    DESALOJO_EXIT,
+    // Códigos genéricos
+    MENSAJE,
+    PAQUETE,
+    CREAR_PROCESO,
+    DESPACHAR_PROCESO,
+    //FINALIZAR_PROCESO,
+    //CREAR_SEGMENTO,
+    //ELIMINAR_SEGMENTO
+} op_code;
+
+//Instrucciones
+typedef enum {
+    SET,
+    SUM,
+    SUB,
+    JNZ,
+    SLEEP,
+    EXIT,
+    UNKNOWN
+} t_instrucciones;
+
+// registros
+typedef struct {
+    uint32_t PC;      // Program Counter
+    uint8_t AX, BX, CX, DX; // Registros de 1 byte
+    uint32_t EAX, EBX, ECX, EDX, SI, DI; // Registros extendidos - 4 bytes
+} t_registros;
 typedef enum
 {
     CPU              = 1,
@@ -19,6 +58,33 @@ typedef enum
     SWAP             = 4,
     IO               = 5
 } t_modulo;
+
+typedef enum
+{
+    TIPO_IO_STDIN = 1, //entrada por teclado
+    TIPO_IO_STDOUT = 2, //salida por pantalla/log
+    TIPO_IO_SLEEP = 3 //espera por tiempo
+} t_tipo_io;
+
+extern const char* estado_a_string[];
+typedef enum {
+    NEW,
+    READY,
+    EXEC,
+    BLOCK,
+    SUSP_READY,
+    SUSP_BLOCK,
+    EXIT_STATE // Usamos EXIT_STATE para no confundir con la syscall EXIT
+    } t_estado;
+
+    typedef struct {
+    uint32_t pid;           // ID del proceso [cite: 176]
+    uint32_t prioridad;     // Para algoritmos de prioridad y CMN [cite: 111, 113]
+    t_estado estado;        // Estado actual dentro de los 7 estados 
+    t_registros registros;  // Contexto de ejecución (registros) [cite: 176]
+    t_list* tabla_segmentos; // Para la gestión de memoria por segmentación [cite: 176, 185]
+    // ... otros datos de gestión (ej: tiempo de llegada, ráfaga, etc.)
+} t_pcb;
 
 typedef struct
 {
@@ -30,6 +96,23 @@ typedef struct
 #define RESP_OK  ((int8_t)0)
 #define RESP_ERR ((int8_t)-1)
 
+
+typedef struct
+{
+    uint32_t size;
+    void* stream;
+} t_buffer;
+typedef struct
+{
+    op_code codigo_operacion;
+    t_buffer* buffer;
+} t_paquete;
+
+/**
+* @brief Imprime un saludo por consola
+* @param quien Módulo desde donde se llama a la función
+* @return No devuelve nada
+*/
 void saludar(char* quien);
 t_log* iniciar_logger(char*,char*);
 t_config* iniciar_config(char*);
@@ -46,4 +129,19 @@ typedef struct {
     t_log *logger;
 } t_args_ops;
 
+void atender_io(int, t_log*);
+void* serializar_paquete(t_paquete*,int);
+void crear_buffer(t_paquete*);
+t_paquete* crear_paquete(op_code);
+t_list* recibir_paquete(int);
+int recibir_operacion(int);
+void agregar_a_paquete(t_paquete*, void*, int);
+void enviar_paquete(t_paquete*, int);
+void eliminar_paquete(t_paquete*);void* serializar_paquete(t_paquete*, int);
+void enviar_solicitud_io(int, t_tipo_io, t_log*);
+char* recibir_respuesta_io(int);
+void atender_solicitud_io(int, t_log*);
+void enviar_solicitud_io(int, t_tipo_io, t_log*);
+void enviar_respuesta_io(int, t_tipo_io, char*);
+void enviar_creacion_proceso_a_memoria(int , uint32_t , char* );
 #endif

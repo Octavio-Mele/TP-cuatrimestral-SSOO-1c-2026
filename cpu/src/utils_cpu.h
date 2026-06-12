@@ -1,0 +1,16 @@
+#ifndef UTILS_CPU_H_
+#define UTILS_CPU_H_
+
+#include <utils/utils.h>
+#include <commons/string.h>
+
+// Prototipos de funciones del ciclo de instrucción y registros
+t_instrucciones filtrar_instruccion(char*);
+char* recibir_instruccion(int);
+char* solicitar_instruccion(int, uint32_t , uint32_t);
+void ejecutar_proceso(int, int, t_registros* , uint32_t , t_log* );
+uint32_t obtener_valor_registro(t_registros*, char* );
+void asignar_valor_registro(t_registros* , char*, uint32_t );
+void devolver_contexto_al_kernel(int , uint32_t , t_registros*, int8_t , uint32_t );
+
+#endif
