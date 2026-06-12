@@ -1,9 +1,8 @@
 #include <utils/utils.h>
 #include <swap.h>
 #include <commons/collections/list.h>
-#include "kernel_memory.h"
-#include "estructuras.h"
-#include "scripts.h"
+#include "utils_km.h"
+
 
 //variables lgobales
 t_list *lista_procesos;
@@ -11,19 +10,57 @@ pthread_mutex_t mutex_procesos = PTHREAD_MUTEX_INITIALIZER;
 char     *scripts_basepath;
 uint32_t  instruction_delay_ms;
 
+
 //buscar el proceso por su id
-t_proceso_km *buscar_proceso(uint32_t pid) {
+// FUNCION QUE LA USE DEBE USAR MUTEX
+t_proceso_km *search_process(uint32_t pid) {
+
     for (int i = 0; i < list_size(lista_procesos); i++) {
+
         t_proceso_km *p = list_get(lista_procesos, i);
-        if (p->pid == pid) return p;
+
+        if (p->pid == pid)
+            return p;
     }
+
     return NULL;
 }
 
+bool process_exists(uint32_t pid) {
+
+    pthread_mutex_lock(&mutex_procesos);
+
+    for (int i = 0; i < list_size(lista_procesos); i++) {
+
+        t_proceso_km *p = list_get(lista_procesos, i);
+
+        if (p->pid == pid) {
+
+            pthread_mutex_unlock(&mutex_procesos);
+
+            return true;
+        }
+    }
+
+    pthread_mutex_unlock(&mutex_procesos);
+    return false;
+}
+
 //liberar el proceso con sus instrucciones
-static void liberar_proceso(t_proceso_km *p) {
+void free_process(t_proceso_km *p) {
     liberar_instrucciones(p->instrucciones);
     free(p);
+}
+
+int contar_instrucciones(char **instrucciones) {
+
+    int cantidad = 0;
+
+    while (instrucciones[cantidad] != NULL) {
+        cantidad++;
+    }
+
+    return cantidad;
 }
 
 //crear un proceso
@@ -34,6 +71,7 @@ void op_create_process(int fd, t_log *logger) {
     //recibe path relativo (path del archivo de instrucciones)
     uint32_t len_path;
     recv(fd, &len_path, sizeof(uint32_t), MSG_WAITALL);
+
     char *path_relativo = malloc(len_path);
     recv(fd, path_relativo, len_path, MSG_WAITALL);
 
@@ -43,7 +81,7 @@ void op_create_process(int fd, t_log *logger) {
     free(path_relativo);
 
     //carga las instrucciones del archivo
-    char **instrucciones = cargar_instrucciones(path_completo);
+    char **instrucciones = load_instructions(path_completo);
     free(path_completo);
 
     if (!instrucciones) {
@@ -56,6 +94,7 @@ void op_create_process(int fd, t_log *logger) {
     t_proceso_km *p = malloc(sizeof(t_proceso_km));
     p->pid = pid;
     p->instrucciones = instrucciones;
+    p->cant_instrucciones = contar_instrucciones(instrucciones);
 
     pthread_mutex_lock(&mutex_procesos);
     list_add(lista_procesos, p);
@@ -63,6 +102,7 @@ void op_create_process(int fd, t_log *logger) {
 
     log_info(logger, "## PID: %u - Proceso Creado", pid);
     int8_t ok = RESP_OK;
+
     send(fd, &ok, sizeof(int8_t), 0);
 }
 
@@ -77,17 +117,18 @@ void op_get_instruction (int fd, t_log *logger){
     usleep(instruction_delay_ms * 1000);
 
     pthread_mutex_lock(&mutex_procesos);
-    t_proceso_km *p = buscar_proceso(pid);
+
+    t_proceso_km *p = search_process(pid);
 
     char *instruccion = NULL;
-    if (p && p->instrucciones[pc] != NULL)
+    if (p &&
+        pc < p->cant_instrucciones &&
+        p->instrucciones[pc] != NULL)
+    {
         instruccion = strdup(p->instrucciones[pc]);
-    pthread_mutex_unlock(&mutex_procesos);
+    }
 
-    uint32_t len = (uint32_t)(strlen(instruccion) + 1);
-    send(fd, &len, sizeof(uint32_t), 0);
-    send(fd, instruccion, len, 0);
-    free(instruccion);
+    pthread_mutex_unlock(&mutex_procesos);
 
     if (!instruccion) {
         log_error(logger, "PID %u: instruccion %u no encontrada", pid, pc);
@@ -97,15 +138,16 @@ void op_get_instruction (int fd, t_log *logger){
         return;
     }
 
-    log_info(logger, "## PID: %u - Obtener instruccion: %u - Instruccion: %s",
-             pid, pc, instruccion);
+    log_info(logger, "## PID: %u - Obtener instruccion: %u - Instruccion: %s", pid, pc, instruccion);
  
-    uint32_t len = (uint32_t)(strlen(instruccion) + 1);
+    uint32_t len = strlen(instruccion) + 1;
+
     send(fd, &len, sizeof(uint32_t), 0);
     send(fd, instruccion, len, 0);
+
     free(instruccion);
 }
-
+ 
 //liberar espacio
 void op_get_free_space(int fd) {
     uint32_t espacio_mock = 999999;
@@ -156,7 +198,7 @@ void op_end_process(int fd, t_log *logger) {
         t_proceso_km *p = list_get(lista_procesos, i);
         if (p->pid == pid) {
             list_remove(lista_procesos, i);
-            liberar_proceso(p);
+            free_process(p);
             break;
         }
     }
@@ -167,12 +209,7 @@ void op_end_process(int fd, t_log *logger) {
     int8_t ok = RESP_OK;
     send(fd, &ok, sizeof(int8_t), 0);
 }
- 
-//loop de operaciones
-typedef struct {
-    int    fd;
-    t_log *logger;
-} t_args_ops;
+
 
 void *loop_operaciones(void *arg) {
     t_args_ops *datos = (t_args_ops *)arg;
@@ -268,10 +305,17 @@ void despachar_cliente(int cliente_fd, t_log *logger) {
 
 }
 
+
+
 int main(int argc, char *argv[])
 {
     t_log *logger = iniciar_logger("kernel_memory.log", "kmemory");
-    t_config *config = iniciar_config("kernel_memory.config");
+
+    if (argc < 2) {
+    log_error(logger, "Uso: %s [Archivo Config]", argv[0]);
+    return 1;
+    }
+    t_config *config = iniciar_config(argv[1]);
 
     char *puertokm_sv    = config_get_string_value(config, "PUERTOKM_SV");
     scripts_basepath     = config_get_string_value(config, "SCRIPTS_BASEPATH");
@@ -289,7 +333,7 @@ int main(int argc, char *argv[])
     }
 
     close(server_fd);
-    list_destroy_and_destroy_elements(lista_procesos, (void *)liberar_proceso);
+    list_destroy_and_destroy_elements(lista_procesos, (void *)free_process);
     config_destroy(config);
     log_destroy(logger);
     return 0;

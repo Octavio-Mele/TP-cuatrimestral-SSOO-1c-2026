@@ -1,9 +1,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "scripts.h"
+#include "utils_km.h"
 
-char **cargar_instrucciones(char *path) {
+char **load_instructions(char *path) {
     FILE *archivo = fopen(path, "r");
     if (!archivo) return NULL;
  

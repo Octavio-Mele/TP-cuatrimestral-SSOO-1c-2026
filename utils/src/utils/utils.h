@@ -123,6 +123,12 @@ void* atender_cliente(void*);
 void atender_kernel_scheduler(int, t_log*);
 void atender_cpu(int, t_log*);
 void atender_memory_stick(int, t_log*);
+
+typedef struct {
+    int    fd;
+    t_log *logger;
+} t_args_ops;
+
 void atender_io(int, t_log*);
 void* serializar_paquete(t_paquete*,int);
 void crear_buffer(t_paquete*);
