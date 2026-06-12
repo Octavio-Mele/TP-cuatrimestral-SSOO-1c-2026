@@ -97,7 +97,7 @@ int main(int argc, char *argv[])
             log_info(logger, "## Proceso recibido. Comenzando ejecución de PID: %u", pid_actual);
 
             //Ejecutar el proceso
-            ejecutar_proceso(conexion_ms, conexion_ks, &mis_registros, pid_actual, logger);
+            ejecutar_proceso(conexion_km, conexion_ks, &mis_registros, pid_actual, logger);
             
             log_info(logger, "## Ciclo de ejecución finalizado para PID: %u. Volviendo a esperar...", pid_actual);
             list_destroy_and_destroy_elements(valores, free);

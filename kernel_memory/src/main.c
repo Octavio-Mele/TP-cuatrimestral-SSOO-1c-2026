@@ -278,7 +278,7 @@ void despachar_cliente(int cliente_fd, t_log *logger) {
                 break;
             }
     
-            case MEMORY_STICK: {
+           case MEMORY_STICK: {
                 uint32_t tamanio;
                 recv(cliente_fd, &tamanio, sizeof(uint32_t), MSG_WAITALL);
                 log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio);

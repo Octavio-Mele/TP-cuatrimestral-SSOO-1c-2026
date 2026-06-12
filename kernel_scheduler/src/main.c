@@ -76,7 +76,7 @@ int main(int argc, char *argv[])
     {
         log_info(logger, "## Conectado al Kernel Memory");
 
-        t_pcb* pcb_inicial = malloc(sizeof(t_pcb));
+        
         for (int i = 2; i < argc; i++) {
             t_pcb* pcb = malloc(sizeof(t_pcb));
             pcb->pid = (uint32_t)(i - 2);
@@ -95,21 +95,7 @@ int main(int argc, char *argv[])
 
             sem_post(&scheduler->sem_new);
         } //ver
-        pcb_inicial->estado = NEW;
-        memset(&pcb_inicial->registros, 0, sizeof(t_registros));
-        pcb_inicial->tabla_segmentos = list_create();
-
-        enviar_creacion_proceso_a_memoria(conexion, pcb_inicial->pid, path_proceso_inicial);
-        //!!!!!!!!!!!!!!!!!
-        //habria q hacer una confirmacion (un handshake de memory admite esta creacion)
-        //!!!!!!!!!!!!!!!!!
-        log_info(logger, "## (%u) Se crea el proceso - Estado: NEW", pcb_inicial->pid);
-
-        pthread_mutex_lock(&scheduler->mutex_new);
-        queue_push(scheduler->nuevo, pcb_inicial);
-        pthread_mutex_unlock(&scheduler->mutex_new);
-
-        sem_post(&scheduler->sem_new);
+        
     }
     else
     {

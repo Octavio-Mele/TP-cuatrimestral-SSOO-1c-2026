@@ -29,6 +29,8 @@ int main(int argc, char *argv[])
     // cliente
     conexion = crear_conexion(ip, puertokm);
     send(conexion, &tipo, sizeof(int8_t), 0);
+    uint32_t tamanio_memoria = 0;
+    send(conexion, &tamanio_memoria, sizeof(uint32_t), 0);
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
     if (respuesta == 0)
     {
