@@ -119,11 +119,17 @@ char* recibir_instruccion(int socket_memoria){
 
 //---------------Función de solicitud de instrucciones---------------------//
 char* solicitar_instruccion(int socket_memoria, uint32_t pid, uint32_t PC) {
-    int8_t codigo = FETCH;
-    // Solicitud de instrucción-->seria un paquete
-    send (socket_memoria, &codigo, sizeof(int8_t), 0);
-    send(socket_memoria, &pid, sizeof(uint32_t), 0);
-    send(socket_memoria, &PC, sizeof(uint32_t), 0);
+    //Creación de paquete con código FETCH
+    t_paquete* paquete = crear_paquete(FETCH);
+
+    //Agregado de PID y registro PC
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &PC, sizeof(uint32_t));
+
+    //Envío y liberación de memoria
+    enviar_paquete(paquete, socket_memoria);
+    eliminar_paquete(paquete);
+
     //Recepción de la respuesta
     char* instruccion = recibir_instruccion(socket_memoria);
     return instruccion;
@@ -169,16 +175,16 @@ void asignar_valor_registro(t_registros* registros, char* nombre_registro, uint3
 
 //------------------- Devolución de contexto a KS -------------------//
 void devolver_contexto_al_kernel(int socket_kernel, uint32_t pid, t_registros* registros, int8_t motivo, uint32_t parametro_extra) {
-    // Envío del motivo del desalojo (SLEEP, EXIT, etc.)
-    send(socket_kernel, &motivo, sizeof(int8_t), 0);
+    //Creación del paquete con el mótivo de desalojo
+    t_paquete* paquete = crear_paquete((op_code)motivo);
 
-    // Envío del PID
-    send(socket_kernel, &pid, sizeof(uint32_t), 0);
+    //Agregado de PID, parámetro extra (en SLEEP el tiempo, en EXIT 0) y struct de registros completo
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &parametro_extra, sizeof(uint32_t));
+    agregar_a_paquete(paquete, registros, sizeof(uint32_t));
 
-    // Envío de parámetro extra (en SLEEP es el tiempo, en EXIT puede ser 0)
-    send(socket_kernel, &parametro_extra, sizeof(uint32_t), 0);
-
-    // Envío del struct de registros completo (bloque de bytes)
-    send(socket_kernel, registros, sizeof(t_registros), 0);
+    //Envío del paquete y liberación de memoria
+    enviar_paquete(paquete, socket_kernel);
+    eliminar_paquete(paquete);
 }
 //ORDEN para KS: Motivo, PID, extra, registros
