@@ -116,8 +116,8 @@ void recibir_contexto_cpu(t_scheduler* scheduler, t_pcb* pcb)
     pcb->registros = registros_actualizados;
 
     if (motivo == DESALOJO_SLEEP) {
-        bloquear_por_sleep(scheduler, pcb, parametro_extra);
-    }
+    bloquear_por_io(scheduler, pcb, TIPO_IO_SLEEP, parametro_extra);
+}
     else if (motivo == DESALOJO_EXIT) {
         t_estado estado_anterior = pcb->estado;
         pcb->estado = EXIT_STATE;
@@ -130,7 +130,7 @@ void recibir_contexto_cpu(t_scheduler* scheduler, t_pcb* pcb)
         sem_post(&scheduler->sem_cpu_libre);
     }
 }
-void bloquear_por_sleep(t_scheduler* scheduler, t_pcb* pcb, uint32_t tiempo_sleep)
+void bloquear_por_io(t_scheduler* scheduler, t_pcb* pcb, t_tipo_io tipo_io, uint32_t parametro)
 {
     t_estado estado_anterior = pcb->estado;
     pcb->estado = BLOCK;
@@ -140,33 +140,102 @@ void bloquear_por_sleep(t_scheduler* scheduler, t_pcb* pcb, uint32_t tiempo_slee
              estado_a_string[estado_anterior],
              estado_a_string[pcb->estado]);
 
-    pthread_mutex_lock(&scheduler->mutex_block);
-    queue_push(scheduler->bloqueados_sleep, pcb);
-    pthread_mutex_unlock(&scheduler->mutex_block);
+    t_cola_io* cola_io = buscar_cola_io(scheduler, tipo_io);
 
-    sem_post(&scheduler->sem_block);
+    t_pedido_io* pedido = malloc(sizeof(t_pedido_io));
+    pedido->pcb = pcb;
+    pedido->tipo = tipo_io;
+    pedido->parametro = parametro;
 
-    usleep(tiempo_sleep * 1000);
+    pthread_mutex_lock(&cola_io->mutex_cola);
+    queue_push(cola_io->pedidos, pedido);
+    pthread_mutex_unlock(&cola_io->mutex_cola);
 
-    pthread_mutex_lock(&scheduler->mutex_block);
-    queue_pop(scheduler->bloqueados_sleep);
-    pthread_mutex_unlock(&scheduler->mutex_block);
-
-    estado_anterior = pcb->estado;
-    pcb->estado = READY;
-
-    log_info(scheduler->logger, "## (%u) finalizó IO y pasa a READY",
-             pcb->pid);
-
-    log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
-             pcb->pid,
-             estado_a_string[estado_anterior],
-             estado_a_string[pcb->estado]);
-
-    pthread_mutex_lock(&scheduler->mutex_ready);
-    queue_push(scheduler->listo, pcb);
-    pthread_mutex_unlock(&scheduler->mutex_ready);
-
+    sem_post(&cola_io->sem_pedidos);
     sem_post(&scheduler->sem_cpu_libre);
-    sem_post(&scheduler->sem_ready);
+}
+void inicializar_colas_io(t_scheduler* scheduler)
+{
+    t_tipo_io tipos[] = {TIPO_IO_STDIN, TIPO_IO_STDOUT, TIPO_IO_SLEEP};
+
+    for (int i = 0; i < 3; i++) {
+        t_cola_io* cola_io = malloc(sizeof(t_cola_io));
+
+        cola_io->tipo = tipos[i];
+        cola_io->socket_io = -1;
+        cola_io->io_conectada = false;
+        cola_io->pedidos = queue_create();
+        cola_io->scheduler = scheduler;
+
+        pthread_mutex_init(&cola_io->mutex_cola, NULL);
+        sem_init(&cola_io->sem_pedidos, 0, 0);
+
+        list_add(scheduler->colas_io, cola_io);
+    }
+}
+t_cola_io* buscar_cola_io(t_scheduler* scheduler, t_tipo_io tipo_io)
+{
+    for (int i = 0; i < list_size(scheduler->colas_io); i++) {
+        t_cola_io* cola_io = list_get(scheduler->colas_io, i);
+
+        if (cola_io->tipo == tipo_io) {
+            return cola_io;
+        }
+    }
+
+    return NULL;
+}
+void registrar_io(t_scheduler* scheduler, int socket_io, t_tipo_io tipo_io)
+{
+    t_cola_io* cola_io = buscar_cola_io(scheduler, tipo_io);
+
+    cola_io->socket_io = socket_io;
+    cola_io->io_conectada = true;
+
+    pthread_t hilo_io;
+    pthread_create(&hilo_io, NULL, worker_cola_io, cola_io);
+    pthread_detach(hilo_io);
+
+    log_info(scheduler->logger, "## IO tipo %d conectada", tipo_io);
+}
+void* worker_cola_io(void* arg)
+{
+    t_cola_io* cola_io = (t_cola_io*) arg;
+    t_scheduler* scheduler = cola_io->scheduler;
+
+    while (true) {
+        sem_wait(&cola_io->sem_pedidos);
+
+        pthread_mutex_lock(&cola_io->mutex_cola);
+        t_pedido_io* pedido = queue_pop(cola_io->pedidos);
+        pthread_mutex_unlock(&cola_io->mutex_cola);
+
+        enviar_solicitud_io(cola_io->socket_io, pedido->tipo, scheduler->logger);
+
+        char* respuesta = recibir_respuesta_io(cola_io->socket_io);
+        if (respuesta != NULL) {
+            free(respuesta);
+        }
+
+        t_estado estado_anterior = pedido->pcb->estado;
+        pedido->pcb->estado = READY;
+
+        log_info(scheduler->logger, "## (%u) finalizó IO y pasa a READY",
+                 pedido->pcb->pid);
+
+        log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+                 pedido->pcb->pid,
+                 estado_a_string[estado_anterior],
+                 estado_a_string[pedido->pcb->estado]);
+
+        pthread_mutex_lock(&scheduler->mutex_ready);
+        queue_push(scheduler->listo, pedido->pcb);
+        pthread_mutex_unlock(&scheduler->mutex_ready);
+
+        sem_post(&scheduler->sem_ready);
+
+        free(pedido);
+    }
+
+    return NULL;
 }

@@ -13,6 +13,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <semaphore.h>
+#include <stdbool.h>
 
 // identificación de operaciones
 typedef enum {
