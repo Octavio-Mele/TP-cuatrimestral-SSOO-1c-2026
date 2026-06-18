@@ -1,22 +1,79 @@
 #include <utils_scheduler.h>
 
-
-void* planificador_largo_plazo(void* arg)
+void finalizar_todos_por_bsod(t_scheduler *scheduler) // si nos dicen algo copiamos esto pero para cada cola de estado de proceso
 {
-    t_scheduler* scheduler = (t_scheduler*) arg;
+    pthread_mutex_lock(&scheduler->mutex_procesos);
 
-    while (true) {
-        sem_wait(&scheduler->sem_new); //espera a q haya al menos uno en new
+    for (int i = 0; i < list_size(scheduler->procesos); i++)
+    {
+        t_pcb *pcb = list_get(scheduler->procesos, i);
 
-        pthread_mutex_lock(&scheduler->mutex_new); //bloquea el acceso a NEW
-        t_pcb* pcb_a_planificar = queue_pop(scheduler->nuevo);
+        if (pcb->estado == EXIT_STATE)
+        {
+            continue;
+        }
+
+        t_estado estado_anterior = pcb->estado;
+        pcb->estado = EXIT_STATE;
+
+        log_info(scheduler->logger,
+                 "## (%u) Pasa del estado %s al estado %s",
+                 pcb->pid,
+                 estado_a_string[estado_anterior],
+                 estado_a_string[pcb->estado]);
+    }
+
+    pthread_mutex_unlock(&scheduler->mutex_procesos);
+
+    log_error(scheduler->logger,
+              "## Finaliza el Kernel Scheduler - Motivo: BSOD");
+
+    exit(EXIT_FAILURE);
+}
+
+void *monitor_bsod_largo_plazo(void *arg)
+{
+    t_scheduler *scheduler = (t_scheduler *)arg;
+
+    while (true)
+    {
+        int codigo = recibir_operacion(scheduler->socket_memoria);
+
+        if (codigo == MEMORIA_CORRUPTA)
+        {
+            log_error(scheduler->logger,
+                      "## Kernel Memory notifico corrupcion de memoria");
+
+            finalizar_todos_por_bsod(scheduler);
+        }
+        else // si larga siempre este mensaje, revisar
+        {
+            log_warning(scheduler->logger,
+                        "Notificacion desconocida de Kernel Memory: %d",
+                        codigo);
+        }
+    }
+
+    return NULL;
+}
+
+void *planificador_largo_plazo(void *arg)
+{
+    t_scheduler *scheduler = (t_scheduler *)arg;
+
+    while (true)
+    {
+        sem_wait(&scheduler->sem_new); // espera a q haya al menos uno en new
+
+        pthread_mutex_lock(&scheduler->mutex_new); // bloquea el acceso a NEW
+        t_pcb *pcb_a_planificar = queue_pop(scheduler->nuevo);
         pthread_mutex_unlock(&scheduler->mutex_new);
 
         t_estado estado_anterior = pcb_a_planificar->estado;
         pcb_a_planificar->estado = READY;
 
         log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
-        
+
                  pcb_a_planificar->pid,
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb_a_planificar->estado]);
@@ -25,14 +82,14 @@ void* planificador_largo_plazo(void* arg)
         queue_push(scheduler->listo, pcb_a_planificar);
         pthread_mutex_unlock(&scheduler->mutex_ready);
 
-        sem_post(&scheduler->sem_ready);//avisa q hay un proceso disponible en READY
+        sem_post(&scheduler->sem_ready); // avisa q hay un proceso disponible en READY
     }
 
     return NULL;
 }
-void enviar_proceso_a_cpu(int socket_cpu, t_pcb* pcb)
+void enviar_proceso_a_cpu(int socket_cpu, t_pcb *pcb)
 {
-    t_paquete* paquete = crear_paquete(DESPACHAR_PROCESO);
+    t_paquete *paquete = crear_paquete(DESPACHAR_PROCESO);
 
     agregar_a_paquete(paquete, &pcb->pid, sizeof(uint32_t));
     agregar_a_paquete(paquete, &pcb->registros, sizeof(t_registros));
@@ -41,18 +98,19 @@ void enviar_proceso_a_cpu(int socket_cpu, t_pcb* pcb)
     eliminar_paquete(paquete);
 }
 
-void* planificador_corto_plazo(void* arg) 
-//Por ahora, como CPU real todavía no ejecuta, sem_cpu_libre se libera dentro del mismo planificador. Más adelante, cuando CPU responda, 
-//ese sem_post(&sem_cpu_libre) debería hacerse cuando vuelva la respuesta de CPU.
+void *planificador_corto_plazo(void *arg)
+// Por ahora, como CPU real todavía no ejecuta, sem_cpu_libre se libera dentro del mismo planificador. Más adelante, cuando CPU responda,
+// ese sem_post(&sem_cpu_libre) debería hacerse cuando vuelva la respuesta de CPU.
 {
-    t_scheduler* scheduler = (t_scheduler*) arg;
+    t_scheduler *scheduler = (t_scheduler *)arg;
 
-    while (true) {
+    while (true)
+    {
         sem_wait(&scheduler->sem_ready);
         sem_wait(&scheduler->sem_cpu_libre);
 
         pthread_mutex_lock(&scheduler->mutex_ready);
-        t_pcb* pcb_a_ejecutar = queue_pop(scheduler->listo);
+        t_pcb *pcb_a_ejecutar = queue_pop(scheduler->listo);
         pthread_mutex_unlock(&scheduler->mutex_ready);
 
         t_estado estado_anterior = pcb_a_ejecutar->estado;
@@ -63,16 +121,18 @@ void* planificador_corto_plazo(void* arg)
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb_a_ejecutar->estado]);
 
-        if (strcmp(scheduler->algoritmo, "FIFO") == 0) {
+        if (strcmp(scheduler->algoritmo, "FIFO") == 0)
+        {
             log_info(scheduler->logger, "## (%u) Ejecutando por FIFO", pcb_a_ejecutar->pid);
 
             enviar_proceso_a_cpu(scheduler->socket_cpu, pcb_a_ejecutar);
             recibir_contexto_cpu(scheduler, pcb_a_ejecutar);
         }
-        else if (strcmp(scheduler->algoritmo, "RR") == 0) {
+        else if (strcmp(scheduler->algoritmo, "RR") == 0)
+        {
             log_info(scheduler->logger, "## (%u) Ejecutando por RR con quantum %d ms",
-            pcb_a_ejecutar->pid,
-            scheduler->quantum);
+                     pcb_a_ejecutar->pid,
+                     scheduler->quantum);
 
             usleep(scheduler->quantum * 1000);
 
@@ -91,7 +151,8 @@ void* planificador_corto_plazo(void* arg)
             sem_post(&scheduler->sem_cpu_libre);
             sem_post(&scheduler->sem_ready);
         }
-        else {
+        else
+        {
             log_warning(scheduler->logger, "Algoritmo de corto plazo desconocido: %s",
                         scheduler->algoritmo);
 
@@ -101,23 +162,25 @@ void* planificador_corto_plazo(void* arg)
 
     return NULL;
 }
-void recibir_contexto_cpu(t_scheduler* scheduler, t_pcb* pcb)
+void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb)
 {
     int motivo = recibir_operacion(scheduler->socket_cpu);
 
-    if (motivo == -1) {
+    if (motivo == -1)
+    {
         log_error(scheduler->logger, "Se desconecto CPU");
         sem_post(&scheduler->sem_cpu_libre);
         return;
     }
 
-    t_list* valores = recibir_paquete(scheduler->socket_cpu);
+    t_list *valores = recibir_paquete(scheduler->socket_cpu);
 
-    uint32_t* pid_recibido = list_get(valores, 0);
-    uint32_t* parametro_extra = list_get(valores, 1);
-    t_registros* registros_actualizados = list_get(valores, 2);
+    uint32_t *pid_recibido = list_get(valores, 0);
+    uint32_t *parametro_extra = list_get(valores, 1);
+    t_registros *registros_actualizados = list_get(valores, 2);
 
-    if (*pid_recibido != pcb->pid) {
+    if (*pid_recibido != pcb->pid)
+    {
         log_warning(scheduler->logger,
                     "CPU devolvio contexto de PID %u, pero Scheduler esperaba PID %u",
                     *pid_recibido,
@@ -126,16 +189,20 @@ void recibir_contexto_cpu(t_scheduler* scheduler, t_pcb* pcb)
 
     pcb->registros = *registros_actualizados;
 
-    if (motivo == DESALOJO_SLEEP) {
+    if (motivo == DESALOJO_SLEEP)
+    {
         bloquear_por_io(scheduler, pcb, TIPO_IO_SLEEP, *parametro_extra);
     }
-    else if (motivo == DESALOJO_STDIN) {
+    else if (motivo == DESALOJO_STDIN)
+    {
         bloquear_por_io(scheduler, pcb, TIPO_IO_STDIN, *parametro_extra);
     }
-    else if (motivo == DESALOJO_STDOUT) {
+    else if (motivo == DESALOJO_STDOUT)
+    {
         bloquear_por_io(scheduler, pcb, TIPO_IO_STDOUT, *parametro_extra);
     }
-    else if (motivo == DESALOJO_EXIT) {
+    else if (motivo == DESALOJO_EXIT)
+    {
         t_estado estado_anterior = pcb->estado;
         pcb->estado = EXIT_STATE;
 
@@ -146,14 +213,15 @@ void recibir_contexto_cpu(t_scheduler* scheduler, t_pcb* pcb)
 
         sem_post(&scheduler->sem_cpu_libre);
     }
-    else {
+    else
+    {
         log_warning(scheduler->logger, "Motivo de desalojo desconocido: %d", motivo);
         sem_post(&scheduler->sem_cpu_libre);
     }
 
     list_destroy_and_destroy_elements(valores, free);
 }
-void bloquear_por_io(t_scheduler* scheduler, t_pcb* pcb, t_tipo_io tipo_io, uint32_t parametro)
+void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t parametro)
 {
     t_estado estado_anterior = pcb->estado;
     pcb->estado = BLOCK;
@@ -163,9 +231,9 @@ void bloquear_por_io(t_scheduler* scheduler, t_pcb* pcb, t_tipo_io tipo_io, uint
              estado_a_string[estado_anterior],
              estado_a_string[pcb->estado]);
 
-    t_cola_io* cola_io = buscar_cola_io(scheduler, tipo_io);
+    t_cola_io *cola_io = buscar_cola_io(scheduler, tipo_io);
 
-    t_pedido_io* pedido = malloc(sizeof(t_pedido_io));
+    t_pedido_io *pedido = malloc(sizeof(t_pedido_io));
     pedido->pcb = pcb;
     pedido->tipo = tipo_io;
     pedido->parametro = parametro;
@@ -177,12 +245,13 @@ void bloquear_por_io(t_scheduler* scheduler, t_pcb* pcb, t_tipo_io tipo_io, uint
     sem_post(&cola_io->sem_pedidos);
     sem_post(&scheduler->sem_cpu_libre);
 }
-void inicializar_colas_io(t_scheduler* scheduler)
+void inicializar_colas_io(t_scheduler *scheduler)
 {
     t_tipo_io tipos[] = {TIPO_IO_STDIN, TIPO_IO_STDOUT, TIPO_IO_SLEEP};
 
-    for (int i = 0; i < 3; i++) {
-        t_cola_io* cola_io = malloc(sizeof(t_cola_io));
+    for (int i = 0; i < 3; i++)
+    {
+        t_cola_io *cola_io = malloc(sizeof(t_cola_io));
 
         cola_io->tipo = tipos[i];
         cola_io->socket_io = -1;
@@ -196,21 +265,23 @@ void inicializar_colas_io(t_scheduler* scheduler)
         list_add(scheduler->colas_io, cola_io);
     }
 }
-t_cola_io* buscar_cola_io(t_scheduler* scheduler, t_tipo_io tipo_io)
+t_cola_io *buscar_cola_io(t_scheduler *scheduler, t_tipo_io tipo_io)
 {
-    for (int i = 0; i < list_size(scheduler->colas_io); i++) {
-        t_cola_io* cola_io = list_get(scheduler->colas_io, i);
+    for (int i = 0; i < list_size(scheduler->colas_io); i++)
+    {
+        t_cola_io *cola_io = list_get(scheduler->colas_io, i);
 
-        if (cola_io->tipo == tipo_io) {
+        if (cola_io->tipo == tipo_io)
+        {
             return cola_io;
         }
     }
 
     return NULL;
 }
-void registrar_io(t_scheduler* scheduler, int socket_io, t_tipo_io tipo_io)
+void registrar_io(t_scheduler *scheduler, int socket_io, t_tipo_io tipo_io)
 {
-    t_cola_io* cola_io = buscar_cola_io(scheduler, tipo_io);
+    t_cola_io *cola_io = buscar_cola_io(scheduler, tipo_io);
 
     cola_io->socket_io = socket_io;
     cola_io->io_conectada = true;
@@ -221,13 +292,13 @@ void registrar_io(t_scheduler* scheduler, int socket_io, t_tipo_io tipo_io)
 
     log_info(scheduler->logger, "## IO tipo %d conectada", tipo_io);
 }
-void* atender_cliente_scheduler(void* arg)
+void *atender_cliente_scheduler(void *arg)
 {
-    t_args_cliente_scheduler* datos = (t_args_cliente_scheduler*) arg;
+    t_args_cliente_scheduler *datos = (t_args_cliente_scheduler *)arg;
 
     int cliente_fd = datos->cliente_fd;
-    t_log* logger = datos->logger;
-    t_scheduler* scheduler = datos->scheduler;
+    t_log *logger = datos->logger;
+    t_scheduler *scheduler = datos->scheduler;
 
     free(datos);
 
@@ -236,50 +307,55 @@ void* atender_cliente_scheduler(void* arg)
 
     int bytes = recv(cliente_fd, &tipo_modulo, sizeof(int8_t), MSG_WAITALL);
 
-    if (bytes <= 0) {
+    if (bytes <= 0)
+    {
         close(cliente_fd);
         return NULL;
     }
 
     switch (tipo_modulo)
     {
-        case IO: {
-            int8_t tipo_io;
-            recv(cliente_fd, &tipo_io, sizeof(int8_t), MSG_WAITALL);
+    case IO:
+    {
+        int8_t tipo_io;
+        recv(cliente_fd, &tipo_io, sizeof(int8_t), MSG_WAITALL);
 
-            registrar_io(scheduler, cliente_fd, tipo_io);
+        registrar_io(scheduler, cliente_fd, tipo_io);
 
-            send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
-            break;
-        }
+        send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
+        break;
+    }
 
-        default:
-            log_warning(logger, "Modulo inesperado en Kernel Scheduler: %d", tipo_modulo);
-            close(cliente_fd);
-            break;
+    default:
+        log_warning(logger, "Modulo inesperado en Kernel Scheduler: %d", tipo_modulo);
+        close(cliente_fd);
+        break;
     }
 
     return NULL;
 }
-void* worker_cola_io(void* arg)
+void *worker_cola_io(void *arg)
 {
-    t_cola_io* cola_io = (t_cola_io*) arg;
-    t_scheduler* scheduler = cola_io->scheduler;
+    t_cola_io *cola_io = (t_cola_io *)arg;
+    t_scheduler *scheduler = cola_io->scheduler;
 
-    while (true) {
+    while (true)
+    {
         sem_wait(&cola_io->sem_pedidos);
 
         pthread_mutex_lock(&cola_io->mutex_cola);
-        t_pedido_io* pedido = queue_pop(cola_io->pedidos);
+        t_pedido_io *pedido = queue_pop(cola_io->pedidos);
         pthread_mutex_unlock(&cola_io->mutex_cola);
 
-        while (!cola_io->io_conectada || cola_io->socket_io == -1) {
+        while (!cola_io->io_conectada || cola_io->socket_io == -1)
+        {
             usleep(100 * 1000);
         }
         enviar_solicitud_io(cola_io->socket_io, pedido->tipo, pedido->parametro, scheduler->logger);
 
-        char* respuesta = recibir_respuesta_io(cola_io->socket_io);
-        if (respuesta != NULL) {
+        char *respuesta = recibir_respuesta_io(cola_io->socket_io);
+        if (respuesta != NULL)
+        {
             free(respuesta);
         }
 

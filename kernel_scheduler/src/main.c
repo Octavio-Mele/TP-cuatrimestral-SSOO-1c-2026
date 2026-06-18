@@ -1,84 +1,87 @@
 #include <utils/utils.h>
 #include <utils_scheduler.h>
 
-
 //-se conecta como cliente al kernel memory
 //-levanta un servidor para CPU e IO
 //-atiende cada conexion entrante en un hilo separado
 
 int main(int argc, char *argv[])
 {
-    char* path_config = argv[1];
-    
-    
-    //colas 
-    t_queue* nuevo = queue_create();
-    t_queue* listo = queue_create();
-    t_list* colas_io = list_create();
+    char *path_config = argv[1];
 
-    int conexion; //socket para conectarse al kernel memory
+    // colas
+    t_queue *nuevo = queue_create();
+    t_queue *listo = queue_create();
+    t_list *colas_io = list_create();
+    t_list *procesos = list_create();
+
+    int conexion; // socket para conectarse al kernel memory
     char *ip;
     char *puertokm;
     char *puertoks_sv;
-    char* algoritmo;
+    char *algoritmo;
     int quantum;
 
-    int server_fd;//socket servidor
-    int cliente_fd;//socket de cliente 
+    int server_fd;  // socket servidor
+    int cliente_fd; // socket de cliente
 
-    int8_t tipo = KERNEL_SCHEDULER; //identificador de módulo
+    int8_t tipo = KERNEL_SCHEDULER; // identificador de módulo
     int8_t respuesta = -1;
-    int8_t cod_operacion; ///no se usa por ahora (ignorar la warning)
-    int8_t respuesta_ok = 0; //idem
+    int8_t cod_operacion;    /// no se usa por ahora (ignorar la warning)
+    int8_t respuesta_ok = 0; // idem
 
     t_log *logger;
     t_config *config;
 
     // inicialización del logger
     logger = iniciar_logger("kernel_scheduler.log", "kernel Scheduler");
-    
-    
+
     // config
     config = iniciar_config(path_config);
-    ip = config_get_string_value(config, "IP"); //dirección donde estan los demás módulos
+    ip = config_get_string_value(config, "IP"); // dirección donde estan los demás módulos
     puertokm = config_get_string_value(config, "PUERTOKM");
     puertoks_sv = config_get_string_value(config, "PUERTOKS_SV");
     algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
     quantum = config_get_int_value(config, "RR_QUANTUM");
 
-    t_scheduler* scheduler = malloc(sizeof(t_scheduler));
+    t_scheduler *scheduler = malloc(sizeof(t_scheduler));
 
-        scheduler->nuevo = nuevo;
-        scheduler->listo = listo;
-        scheduler->colas_io = colas_io;
-        inicializar_colas_io(scheduler);
-        scheduler->logger = logger;
-        scheduler->algoritmo = algoritmo;
-        scheduler->quantum = quantum;
-        scheduler->socket_cpu = -1;
+    scheduler->nuevo = nuevo;
+    scheduler->listo = listo;
+    scheduler->procesos = procesos;
+    scheduler->socket_memoria = -1;
+    scheduler->colas_io = colas_io;
+    inicializar_colas_io(scheduler);
+    scheduler->logger = logger;
+    scheduler->algoritmo = algoritmo;
+    scheduler->quantum = quantum;
+    scheduler->socket_cpu = -1;
 
-        pthread_mutex_init(&scheduler->mutex_new, NULL);
-        pthread_mutex_init(&scheduler->mutex_ready, NULL);
-        pthread_mutex_init(&scheduler->mutex_io, NULL);
-        sem_init(&scheduler->sem_new, 0, 0); 
-        //Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor 
-        //hacer sem_post(&sem_new) cada vez que agregan un PCB a NEW.
-        sem_init(&scheduler->sem_ready, 0, 0);
-        sem_init(&scheduler->sem_cpu_libre, 0, 1);//arranca en 1 por ser simulacion, dsp vemos
+    pthread_mutex_init(&scheduler->mutex_new, NULL);
+    pthread_mutex_init(&scheduler->mutex_ready, NULL);
+    pthread_mutex_init(&scheduler->mutex_io, NULL);
+    pthread_mutex_init(&scheduler->mutex_procesos, NULL);
+    sem_init(&scheduler->sem_new, 0, 0);
+    // Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor
+    // hacer sem_post(&sem_new) cada vez que agregan un PCB a NEW.
+    scheduler->socket_memoria = conexion;
+    sem_init(&scheduler->sem_ready, 0, 0);
+    sem_init(&scheduler->sem_cpu_libre, 0, 1); // arranca en 1 por ser simulacion, dsp vemos
+
     // handshake
     conexion = crear_conexion(ip, puertokm);
 
     send(conexion, &tipo, sizeof(int8_t), 0); //(socket por donde se envia, direccion del dato a enviar, cant d bytes a enviar, 0 = comportamiento estandar)
 
-    recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);//(socket por donde se recibe, direccion de memoria donde se guarda lo recibido, idem, espera hasta recibir la cant pedida)
+    recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL); //(socket por donde se recibe, direccion de memoria donde se guarda lo recibido, idem, espera hasta recibir la cant pedida)
 
     if (respuesta == 0)
     {
         log_info(logger, "## Conectado al Kernel Memory");
 
-        
-        for (int i = 2; i < argc; i++) {
-            t_pcb* pcb = malloc(sizeof(t_pcb));
+        for (int i = 2; i < argc; i++)
+        {
+            t_pcb *pcb = malloc(sizeof(t_pcb));
             pcb->pid = (uint32_t)(i - 2);
             pcb->prioridad = 0;
             pcb->estado = NEW;
@@ -86,6 +89,20 @@ int main(int argc, char *argv[])
             pcb->tabla_segmentos = list_create();
 
             enviar_creacion_proceso_a_memoria(conexion, pcb->pid, argv[i]);
+            int8_t respuesta_creacion;
+
+            if (recv(conexion, &respuesta_creacion, sizeof(int8_t), MSG_WAITALL) <= 0 ||
+                respuesta_creacion != RESP_OK)
+            {
+                log_error(logger, "## (%u) Kernel Memory no pudo crear el proceso", pcb->pid);
+                list_destroy(pcb->tabla_segmentos);
+                free(pcb);
+                continue;
+            }
+
+            pthread_mutex_lock(&scheduler->mutex_procesos);
+            list_add(scheduler->procesos, pcb);
+            pthread_mutex_unlock(&scheduler->mutex_procesos);
 
             log_info(logger, "## (%u) Se crea el proceso - Estado: NEW", pcb->pid);
 
@@ -94,18 +111,20 @@ int main(int argc, char *argv[])
             pthread_mutex_unlock(&scheduler->mutex_new);
 
             sem_post(&scheduler->sem_new);
-        } //ver
-        
+        } // ver
     }
     else
     {
         log_error(logger, "Handshake fallido.");
     }
 
-  
+    pthread_t hilo_monitor_bsod;
 
-    server_fd = iniciar_servidor(logger, puertoks_sv); //inicia el servidor para recibir conexiones de CPU e IO
-    
+    pthread_create(&hilo_monitor_bsod,NULL,monitor_bsod_largo_plazo,scheduler);
+    pthread_detach(hilo_monitor_bsod);
+
+    server_fd = iniciar_servidor(logger, puertoks_sv); // inicia el servidor para recibir conexiones de CPU e IO
+
     while (scheduler->socket_cpu == -1)
     {
         cliente_fd = esperar_cliente(logger, server_fd);
@@ -137,22 +156,23 @@ int main(int argc, char *argv[])
     pthread_detach(hilo_largo_plazo);
     pthread_detach(hilo_corto_plazo);
 
-    while(true) //se mantiene escuchando
+    while (true) // se mantiene escuchando
     {
         cliente_fd = esperar_cliente(logger, server_fd);
 
-        if (cliente_fd == -1)continue; //en caso de error, se corta aca
+        if (cliente_fd == -1)
+            continue; // en caso de error, se corta aca
 
-        pthread_t hilo_cliente; //identificador del hilo 
-        t_args_cliente_scheduler* datos = malloc(sizeof(t_args_cliente_scheduler));
+        pthread_t hilo_cliente; // identificador del hilo
+        t_args_cliente_scheduler *datos = malloc(sizeof(t_args_cliente_scheduler));
         datos->cliente_fd = cliente_fd;
         datos->logger = logger;
         datos->scheduler = scheduler;
 
-        pthread_create(&hilo_cliente, NULL, atender_cliente_scheduler, datos);//crea el hilo (identificador, atributos por efecto, funcion q ejecuta, datos q recibe la funcion)
-        pthread_detach(hilo_cliente);//para q cuando termine sus recursos se liberen solos.
+        pthread_create(&hilo_cliente, NULL, atender_cliente_scheduler, datos); // crea el hilo (identificador, atributos por efecto, funcion q ejecuta, datos q recibe la funcion)
+        pthread_detach(hilo_cliente);                                          // para q cuando termine sus recursos se liberen solos.
     }
-    
+
     close(cliente_fd);
     close(server_fd);
     config_destroy(config);

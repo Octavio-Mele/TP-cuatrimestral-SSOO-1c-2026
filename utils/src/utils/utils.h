@@ -30,6 +30,7 @@ typedef enum {
     MENSAJE,
     PAQUETE,
     CREAR_PROCESO,
+    MEMORIA_CORRUPTA, // op code para el BSOD (mem corrupta)
     DESPACHAR_PROCESO,
     //FINALIZAR_PROCESO,
     //CREAR_SEGMENTO,
