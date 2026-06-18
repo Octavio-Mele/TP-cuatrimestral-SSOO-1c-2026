@@ -1,7 +1,7 @@
 #include "utils_cpu.h"
 
 //------------------- Ciclo de Instrucción de la CPU -------------------//
-void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros* registros, uint32_t pid, t_log* logger) {
+void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros* registros, uint32_t pid, uint32_t tam_max_segmento, t_log* logger) {
     bool esta_activo = true;
     while (esta_activo)
     {
@@ -56,6 +56,7 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros* regist
                 devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SLEEP, tiempo_sleep);
                 esta_activo = false; //Salimos del ciclo de instrucción
                 break;
+
             case STDIN:
                 log_info(logger, "## PID: %u - Ejecutando: STDIN", pid);
                 registros->PC++;
@@ -69,6 +70,94 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros* regist
                 devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_STDOUT, 0);
                 esta_activo = false;
                 break;
+
+            case LECTURA: // MOV_IN Registro Dirección_Lógica
+                {
+                    log_info(logger, "## PID: %u - Ejecutando: MOV_IN - %s %s", pid, tokens[1], tokens[2]);
+                    uint32_t dir_logica = (uint32_t)atoi(tokens[2]);
+                    int tamanio_a_leer = obtener_tamanio_registro(tokens[1]);
+
+                    // MMU: Traducción matemática usando la variable de configuración
+                    uint32_t num_segmento = dir_logica / tam_max_segmento;
+                    uint32_t desplazamiento = dir_logica % tam_max_segmento;
+
+                    // Validación contra la tabla de segmentos del proceso
+                    t_segmento* seg = list_get(tabla_segmentos, num_segmento);
+                    if (seg == NULL || (desplazamiento + tamanio_a_leer) > seg->limite) {
+                        log_error(logger, "## PID: %u - Error: Segmentation Fault (Segmento: %u, Offset: %u)", pid, num_segmento, desplazamiento);
+                        registros->PC++; // Incrementamos por consistencia antes de desalojar
+                        devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT, 0);
+                        esta_activo = false;
+                        break;
+                    }
+
+                    uint32_t dir_fisica = seg->base + desplazamiento;
+
+                    // Solicitud de lectura al Memory Stick mediante paquete estructurado
+                    t_paquete* paq_lectura = crear_paquete(LECTURA);
+                    agregar_a_paquete(paq_lectura, &dir_fisica, sizeof(uint32_t));
+                    agregar_a_paquete(paq_lectura, &tamanio_a_leer, sizeof(int));
+                    enviar_paquete(paq_lectura, socket_memoria);
+                    eliminar_paquete(paq_lectura);
+
+                    // Recepción de la respuesta del Memory Stick
+                    int cod_resp = recibir_operacion(socket_memoria); // código de operación de vuelta
+                    t_list* resp = recibir_paquete(socket_memoria);
+                    
+                    // Asignamos el valor leído al registro destino dependiendo de su tamaño
+                    if (tamanio_a_leer == 1) {
+                        uint8_t* valor_8 = list_get(resp, 0);
+                        asignar_valor_registro(registros, tokens[1], *valor_8);
+                        log_info(logger, "## PID: %u - MOV_IN exitoso. Leído: %u desde la DF: %u", pid, *valor_8, dir_fisica);
+                    } else {
+                        uint32_t* valor_32 = list_get(resp, 0);
+                        asignar_valor_registro(registros, tokens[1], *valor_32);
+                        log_info(logger, "## PID: %u - MOV_IN exitoso. Leído: %u desde la DF: %u", pid, *valor_32, dir_fisica);
+                    }
+                    
+                    list_destroy_and_destroy_elements(resp, free);
+                }
+                break;
+
+                case ESCRITURA: // MOV_OUT Dirección_Lógica Registro
+                {
+                    log_info(logger, "## PID: %u - Ejecutando: MOV_OUT - %s %s", pid, tokens[1], tokens[2]);
+                    uint32_t dir_logica = (uint32_t)atoi(tokens[1]);
+                    uint32_t valor_registro = obtener_valor_registro(registros, tokens[2]);
+                    int tamanio_a_escribir = obtener_tamanio_registro(tokens[2]);
+
+                    uint32_t num_segmento = dir_logica / tam_max_segmento;
+                    uint32_t desplazamiento = dir_logica % tam_max_segmento;
+
+                    // Validación contra la tabla de segmentos del proceso
+                    t_segmento* seg = list_get(tabla_segmentos, num_segmento);
+                    if (seg == NULL || (desplazamiento + tamanio_a_escribir) > seg->limite) {
+                        log_error(logger, "## PID: %u - Error: Segmentation Fault (Segmento: %u, Offset: %u)", pid, num_segmento, desplazamiento);
+                        registros->PC++;
+                        devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT, 0);
+                        esta_activo = false;
+                        break;
+                    }
+
+                    uint32_t dir_fisica = seg->base + desplazamiento;
+
+                    // Armamos el paquete estructurado para escribir en el Memory Stick
+                    t_paquete* paq_escritura = crear_paquete(ESCRITURA);
+                    agregar_a_paquete(paq_escritura, &dir_fisica, sizeof(uint32_t));
+                    agregar_a_paquete(paq_escritura, &tamanio_a_escribir, sizeof(int));
+                    agregar_a_paquete(paq_escritura, &valor_registro, tamanio_a_escribir);
+                    enviar_paquete(paq_escritura, socket_memoria);
+                    eliminar_paquete(paq_escritura);
+
+                    // Esperamos el OK (código de operación de confirmación) de la memoria
+                    int confirmacion = recibir_operacion(socket_memoria);
+                    if (confirmacion >= 0) {
+                        log_info(logger, "## PID: %u - MOV_OUT exitoso. Escrito valor: %u en la DF: %u", pid, valor_registro, dir_fisica);
+                    }
+                }
+                break;
+
+
             case EXIT:
                 log_info(logger, "## PID: %u - Ejecutando: EXIT", pid);
                 registros->PC++; //aunque el proceso termina, lo incrementamos por consistencia
@@ -103,8 +192,28 @@ t_instrucciones filtrar_instruccion(char* texto_instruccion){
     if (strcmp(texto_instruccion, "SLEEP") == 0) return SLEEP;
     if (strcmp(texto_instruccion, "STDIN") == 0) return STDIN;
     if (strcmp(texto_instruccion, "STDOUT") == 0) return STDOUT;
+    if (strcmp(texto_instruccion, "MOV_IN") == 0) return LECTURA;
+    if (strcmp(texto_instruccion, "MOV_OUT") == 0) return ESCRITURA;
     if (strcmp(texto_instruccion, "EXIT") == 0) return EXIT;
     return UNKNOWN;
+}
+
+//---------------Función de solicitud de instrucciones---------------------//
+char* solicitar_instruccion(int socket_memoria, uint32_t pid, uint32_t PC) {
+    //Creación de paquete con código FETCH
+    t_paquete* paquete = crear_paquete(FETCH);
+
+    //Agregado de PID y registro PC
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &PC, sizeof(uint32_t));
+
+    //Envío y liberación de memoria
+    enviar_paquete(paquete, socket_memoria);
+    eliminar_paquete(paquete);
+
+    //Recepción de la respuesta
+    char* instruccion = recibir_instruccion(socket_memoria);
+    return instruccion;
 }
 
 //----------------Función de recepción de instrucciones---------------------//
@@ -131,25 +240,16 @@ char* recibir_instruccion(int socket_memoria){
     return buffer;
 }
 
-//---------------Función de solicitud de instrucciones---------------------//
-char* solicitar_instruccion(int socket_memoria, uint32_t pid, uint32_t PC) {
-    //Creación de paquete con código FETCH
-    t_paquete* paquete = crear_paquete(FETCH);
-
-    //Agregado de PID y registro PC
-    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &PC, sizeof(uint32_t));
-
-    //Envío y liberación de memoria
-    enviar_paquete(paquete, socket_memoria);
-    eliminar_paquete(paquete);
-
-    //Recepción de la respuesta
-    char* instruccion = recibir_instruccion(socket_memoria);
-    return instruccion;
+//----------------Funciones referentes a los registros---------------------//
+int obtener_tamanio_registro(char* nombre_registro) { 
+    if (strcmp(nombre_registro, "AX") == 0 || strcmp(nombre_registro, "BX") == 0 ||
+        strcmp(nombre_registro, "CX") == 0 || strcmp(nombre_registro, "DX") == 0) {
+        return sizeof(uint8_t);
+    }
+    // Todos los demás registros (PC, EAX, EBX, ECX, EDX, SI, DI) son de 32 bits
+    return sizeof(uint32_t);
 }
 
-//----------------Funciones referentes a los registros---------------------//
 uint32_t obtener_valor_registro(t_registros* registros, char* nombre_registro) {
     
     // Registros de 8 bits (Casteamos a uint32_t para que la función sea uniforme)

@@ -11,6 +11,7 @@ int main(int argc, char *argv[])
     char *puertoMs;
     char *puertoKm;
     char *ip;
+    uint32_t tam_max_segmento;
 
     int op_code;
     t_registros mis_registros;
@@ -34,6 +35,7 @@ int main(int argc, char *argv[])
     puertoKm = config_get_string_value(config, "PUERTOKM");
     puertoKs = config_get_string_value(config, "PUERTOKS");
     puertoMs = config_get_string_value(config, "PUERTOMS");
+    tam_max_segmento = (uint32_t)config_get_int_value(config, "TAM_MAX_SEGMENTO");
 
     //-----------------------Conexion y handshake con Kernel Memory-----------------------//
     conexion_km = crear_conexion(ip, puertoKm);

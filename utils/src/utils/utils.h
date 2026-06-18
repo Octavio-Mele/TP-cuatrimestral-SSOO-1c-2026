@@ -25,6 +25,7 @@ typedef enum {
     DESALOJO_EXIT,
     DESALOJO_STDIN,
     DESALOJO_STDOUT,
+    DESALOJO_SEG_FAULT,
     // Códigos genéricos
     MENSAJE,
     PAQUETE,
@@ -81,7 +82,7 @@ typedef enum {
     EXIT_STATE // Usamos EXIT_STATE para no confundir con la syscall EXIT
     } t_estado;
 
-    typedef struct {
+typedef struct {
     uint32_t pid;           // ID del proceso [cite: 176]
     uint32_t prioridad;     // Para algoritmos de prioridad y CMN [cite: 111, 113]
     t_estado estado;        // Estado actual dentro de los 7 estados 
