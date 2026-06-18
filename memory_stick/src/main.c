@@ -7,6 +7,12 @@ void* atender_cpu_en_stick(void* arg);
 
 int main(int argc, char *argv[])
 {
+    //Argumentos de terminal (config, id, tamaño)
+    char *path_config = argv[1];
+    char *id_ms = argv[2];                   
+    int32_t id_ms_int = atoi(id_ms);
+    uint32_t tamanio_memoria = (uint32_t)atoi(argv[3]);
+
     int conexion;
     char *ip;
     char *puertokm;
@@ -21,6 +27,7 @@ int main(int argc, char *argv[])
 
     t_log *logger;
     t_config *config;
+    char nombre_log[50];
 
     // logger
     sprintf(nombre_log, "memory_stick(%s).log", id_ms);
@@ -51,7 +58,6 @@ int main(int argc, char *argv[])
     conexion = crear_conexion(ip, puertokm);
     send(conexion, &tipo, sizeof(int8_t), 0);
     send(conexion, &id_ms_int, sizeof(int32_t), 0);
-    //uint32_t tamanio_memoria = 0;
     send(conexion, &tamanio_memoria, sizeof(uint32_t), 0);
 
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
@@ -66,7 +72,7 @@ int main(int argc, char *argv[])
         return EXIT_FAILURE;
     }
 
-    // server
+    // server para escucha de CPUs
     server_fd = iniciar_servidor(logger, puertoms_sv);
 
     while (true)
@@ -113,6 +119,8 @@ void* atender_cpu_en_stick(void* arg) {
     int socket_cpu = datos->cliente_fd;
     t_log* logger_internal = datos->logger;
 
+    free(datos);
+
     bool continuar = true;
     while (continuar) {
         int cod_op = recibir_operacion(socket_cpu);
@@ -125,11 +133,50 @@ void* atender_cpu_en_stick(void* arg) {
 
         switch (cod_op) {
             case LECTURA: // Cuando la CPU ejecuta un MOV_IN
-                // TODO: Lógica de lectura
+            {
+                t_list* paquete_recibido = recibir_paquete(socket_cpu);
+                uint32_t* dir_fisica = list_get(paquete_recibido, 0);
+                int* tamanio_a_leer = list_get(paquete_recibido, 1);
+
+                //Retardo para simular el acceso al hardware físico
+                usleep(delay_memoria * 1000);
+
+                log_info(logger_internal, "## Lectura de %d bytes", *tamanio_a_leer);
+
+                void* posicion_lectura = espacio_memoria + (*dir_fisica);
+
+                //Paquete de respuesta a la cpu
+                t_paquete* respuesta = crear_paquete(LECTURA);
+                agregar_a_paquete(respuesta, posicion_lectura, *tamanio_a_leer);
+                    
+                enviar_paquete(respuesta, socket_cpu);
+                
+                eliminar_paquete(respuesta);
+
+                list_destroy_and_destroy_elements(paquete_recibido, free);
+            }
                 break;
 
             case ESCRITURA: // Cuando la CPU ejecuta un MOV_OUT
-                // TODO: Lógica de escritura
+            {
+                t_list* paquete_recibido = recibir_paquete(socket_cpu);
+                    
+                uint32_t* dir_fisica = list_get(paquete_recibido, 0);
+                int* tamanio_a_escribir = list_get(paquete_recibido, 1);
+                void* valor_a_escribir = list_get(paquete_recibido, 2);
+            
+                // retardo para simular el acceso al hardware físico
+                usleep(delay_memoria * 1000);
+
+                log_info(logger_internal, "## Escritura de %d bytes", *tamanio_a_escribir);
+                
+                void* posicion_escritura = espacio_memoria + (*dir_fisica);
+                memcpy(posicion_escritura, valor_a_escribir, *tamanio_a_escribir);
+
+                int8_t confirmacion = 0; 
+                send(socket_cpu, &confirmacion, sizeof(int8_t), 0);
+                list_destroy_and_destroy_elements(paquete_recibido, free);
+            }
                 break;
 
             default:
