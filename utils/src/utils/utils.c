@@ -106,7 +106,7 @@ void crear_buffer(t_paquete* paquete)
 	paquete->buffer->size = 0;
 	paquete->buffer->stream = NULL;
 }
-t_paquete* crear_paquete(t_tipo_io codigo) {
+t_paquete* crear_paquete(op_code codigo) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
     paquete->codigo_operacion = codigo; // <--- Ahora es dinámico
     crear_buffer(paquete);
@@ -235,17 +235,11 @@ void* atender_cliente(void* arg)
             int8_t tipo_io;
             recv(cliente_fd, &tipo_io, sizeof(int8_t), MSG_WAITALL);
 
+            log_info(logger, "## IO tipo %d conectado", tipo_io);
+
             send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
-
-            enviar_solicitud_io(cliente_fd, tipo_io, logger);
-
-            char* respuesta_io = recibir_respuesta_io(cliente_fd);
-            if (respuesta_io != NULL) {
-            log_info(logger, "## Respuesta de IO: %s", respuesta_io);
-            free(respuesta_io);
-            }
             break;
-         default:
+        default:
             log_warning(logger, "Módulo desconocido en socket %d", cliente_fd);
             close(cliente_fd);
             break;
@@ -253,32 +247,7 @@ void* atender_cliente(void* arg)
 
     return NULL;
 }
-/*void atender_io(int cliente_fd, t_log* logger)
-{
-    int8_t tipo_io;
 
-    recv(cliente_fd, &tipo_io, sizeof(int8_t), MSG_WAITALL);
-
-    switch(tipo_io)
-    {
-        case TIPO_IO_STDIN:
-            log_info(logger, "## IO STDIN conectada");
-            break;
-
-        case TIPO_IO_STDOUT:
-            log_info(logger, "## IO STDOUT conectada");
-            break;
-
-        case TIPO_IO_SLEEP:
-            log_info(logger, "## IO SLEEP conectada");
-
-            break;
-
-        default:
-            log_warning(logger, "Tipo de IO desconocido: %d", tipo_io);
-            break;
-    }
-}*/
 char* tipo_io_to_string(t_tipo_io tipo_io)
 {
     switch(tipo_io)
@@ -296,30 +265,37 @@ char* tipo_io_to_string(t_tipo_io tipo_io)
             return "DESCONOCIDO";
     }
 }
-void enviar_solicitud_io(int socket_io, t_tipo_io tipo_io, t_log* logger)
+void enviar_solicitud_io(int socket_io, t_tipo_io tipo_io, uint32_t parametro, t_log* logger)
 {
     t_paquete* paquete = crear_paquete(tipo_io);
 
     switch(tipo_io)
     {
         case TIPO_IO_STDIN: {
-            char* mensaje = "Ingrese un valor por STDIN";
+            char* mensaje = "";
             agregar_a_paquete(paquete, mensaje, strlen(mensaje) + 1);
+            log_info(logger, "## Enviando solicitud STDIN");
             break;
         }
 
         case TIPO_IO_STDOUT: {
-            char* mensaje = "Mensaje enviado desde Kernel Scheduler";
+            char* mensaje = "";
             agregar_a_paquete(paquete, mensaje, strlen(mensaje) + 1);
+            log_info(logger, "## Enviando solicitud STDOUT");
             break;
         }
 
         case TIPO_IO_SLEEP: {
-            int tiempo_ms = 5000; // 5 segundos hardcodeados para probar SLEEP
+            int tiempo_ms = (int)parametro;
             agregar_a_paquete(paquete, &tiempo_ms, sizeof(int));
             log_info(logger, "## Enviando solicitud SLEEP por %d ms", tiempo_ms);
             break;
         }
+
+        default:
+            log_warning(logger, "Tipo de IO desconocido: %d", tipo_io);
+            eliminar_paquete(paquete);
+            return;
     }
 
     enviar_paquete(paquete, socket_io);
@@ -400,6 +376,7 @@ void atender_solicitud_io(int socket_scheduler, t_log* logger)
 
     list_destroy_and_destroy_elements(parametros, free);
 }
+
 void enviar_respuesta_io(int socket_scheduler, t_tipo_io tipo_io, char* respuesta)
 {
     t_paquete* paquete = crear_paquete(tipo_io);
@@ -409,6 +386,7 @@ void enviar_respuesta_io(int socket_scheduler, t_tipo_io tipo_io, char* respuest
 
     eliminar_paquete(paquete);
 }
+
 void atender_kernel_scheduler(int cliente_fd, t_log* logger)
 {
     log_info(logger, "## Kernel Scheduler conectado");

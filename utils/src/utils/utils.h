@@ -13,15 +13,55 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <semaphore.h>
+#include <stdbool.h>
 
+// identificación de operaciones
+typedef enum {
+    FETCH,
+    EXECUTE,
+    LECTURA,
+    ESCRITURA,
+    DESALOJO_SLEEP,
+    DESALOJO_EXIT,
+    DESALOJO_STDIN,
+    DESALOJO_STDOUT,
+    DESALOJO_SEG_FAULT,
+    // Códigos genéricos
+    MENSAJE,
+    PAQUETE,
+    CREAR_PROCESO,
+    DESPACHAR_PROCESO,
+    //FINALIZAR_PROCESO,
+    //CREAR_SEGMENTO,
+    //ELIMINAR_SEGMENTO
+} op_code;
 
+//Instrucciones
+typedef enum {
+    SET,
+    SUM,
+    SUB,
+    JNZ,
+    SLEEP,
+    STDIN,
+    STDOUT,
+    EXIT,
+    UNKNOWN
+} t_instrucciones;
+
+// registros
+typedef struct {
+    uint32_t PC;      // Program Counter
+    uint8_t AX, BX, CX, DX; // Registros de 1 byte
+    uint32_t EAX, EBX, ECX, EDX, SI, DI; // Registros extendidos - 4 bytes
+} t_registros;
 typedef enum
 {
-    CPU = 1,
+    CPU              = 1,
     KERNEL_SCHEDULER = 2,
-    MEMORY_STICK = 3,
-    SWAP = 4,
-    IO = 5
+    MEMORY_STICK     = 3,
+    SWAP             = 4,
+    IO               = 5
 } t_modulo;
 
 typedef enum
@@ -42,14 +82,7 @@ typedef enum {
     EXIT_STATE // Usamos EXIT_STATE para no confundir con la syscall EXIT
     } t_estado;
 
-    typedef struct {
-    uint32_t PC;
-    uint8_t  AX, BX, CX, DX;
-    uint32_t EAX, EBX, ECX, EDX;
-    uint32_t SI, DI;
-    } t_registros;
-
-    typedef struct {
+typedef struct {
     uint32_t pid;           // ID del proceso [cite: 176]
     uint32_t prioridad;     // Para algoritmos de prioridad y CMN [cite: 111, 113]
     t_estado estado;        // Estado actual dentro de los 7 estados 
@@ -63,16 +96,12 @@ typedef struct
     int cliente_fd;
     t_log *logger;
 } t_args_cliente;
-typedef enum
-{
-    // Códigos genéricos
-    MENSAJE,
-    PAQUETE,
-    CREAR_PROCESO,
-    //FINALIZAR_PROCESO,
-    //CREAR_SEGMENTO,
-    //ELIMINAR_SEGMENTO
-} op_code;
+
+ 
+#define RESP_OK  ((int8_t)0)
+#define RESP_ERR ((int8_t)-1)
+
+
 typedef struct
 {
     uint32_t size;
@@ -99,19 +128,24 @@ void* atender_cliente(void*);
 void atender_kernel_scheduler(int, t_log*);
 void atender_cpu(int, t_log*);
 void atender_memory_stick(int, t_log*);
+
+typedef struct {
+    int    fd;
+    t_log *logger;
+} t_args_ops;
+
 void atender_io(int, t_log*);
 void* serializar_paquete(t_paquete*,int);
 void crear_buffer(t_paquete*);
-t_paquete* crear_paquete(t_tipo_io);
+t_paquete* crear_paquete(op_code);
 t_list* recibir_paquete(int);
 int recibir_operacion(int);
 void agregar_a_paquete(t_paquete*, void*, int);
 void enviar_paquete(t_paquete*, int);
 void eliminar_paquete(t_paquete*);void* serializar_paquete(t_paquete*, int);
-void enviar_solicitud_io(int, t_tipo_io, t_log*);
+void enviar_solicitud_io(int, t_tipo_io, uint32_t, t_log*);
 char* recibir_respuesta_io(int);
 void atender_solicitud_io(int, t_log*);
-void enviar_solicitud_io(int, t_tipo_io, t_log*);
 void enviar_respuesta_io(int, t_tipo_io, char*);
 void enviar_creacion_proceso_a_memoria(int , uint32_t , char* );
 #endif
