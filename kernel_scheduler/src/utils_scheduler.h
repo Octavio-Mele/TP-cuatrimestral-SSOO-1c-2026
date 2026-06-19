@@ -7,10 +7,13 @@ typedef struct  {
     t_queue* nuevo;
     t_queue* listo;
     t_list* colas_io;
+    t_list* procesos;
+    int socket_memoria;
 
     pthread_mutex_t mutex_new;
     pthread_mutex_t mutex_ready;
     pthread_mutex_t mutex_io;
+    pthread_mutex_t mutex_procesos;
 
     sem_t sem_new;
     sem_t sem_ready;
@@ -54,4 +57,6 @@ void inicializar_colas_io(t_scheduler* scheduler);
 t_cola_io* buscar_cola_io(t_scheduler* scheduler, t_tipo_io tipo_io);
 void registrar_io(t_scheduler* scheduler, int socket_io, t_tipo_io tipo_io);
 void* worker_cola_io(void* arg);
+void* monitor_bsod_largo_plazo(void* arg);
+void finalizar_todos_por_bsod(t_scheduler* scheduler);
 #endif

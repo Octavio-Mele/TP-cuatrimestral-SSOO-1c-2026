@@ -1,2 +1,2 @@
-STDIN
+STDIN 
 EXIT
