@@ -221,6 +221,54 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb)
 
     list_destroy_and_destroy_elements(valores, free);
 }
+
+void *controlar_timeout_suspension(void *arg)
+{
+    t_args_timeout *datos = (t_args_timeout *)arg;
+    t_scheduler *scheduler = datos->scheduler;
+    uint64_t id_bloqueo = datos->id_bloqueo;
+
+    free(datos);
+
+    usleep(scheduler->suspension_timeout * 1000); // habria que ver/preguntar si en el caso de que el proceso salga de block, este no lo ponga en susp block
+
+    pthread_mutex_lock(&scheduler->mutex_bloqueos);
+
+    t_bloqueo_activo *bloqueo = NULL;
+
+    for (int i = 0; i < list_size(scheduler->bloqueos_activos); i++)
+    {
+        t_bloqueo_activo *actual = list_get(scheduler->bloqueos_activos, i);
+
+        if (actual->id == id_bloqueo)
+        {
+            bloqueo = actual;
+            break;
+        }
+    }
+
+    if (bloqueo != NULL && bloqueo->pcb->estado == BLOCK)
+    {
+        t_estado estado_anterior = bloqueo->pcb->estado;
+        bloqueo->pcb->estado = SUSP_BLOCK;
+
+        pthread_mutex_lock(&scheduler->mutex_susp_block);
+        queue_push(scheduler->suspendidos_block, bloqueo->pcb);
+        pthread_mutex_unlock(&scheduler->mutex_susp_block);
+
+        log_info(
+            scheduler->logger,
+            "## (%u) Pasa del estado %s al estado %s por timeout de IO",
+            bloqueo->pcb->pid,
+            estado_a_string[estado_anterior],
+            estado_a_string[bloqueo->pcb->estado]);
+    }
+
+    pthread_mutex_unlock(&scheduler->mutex_bloqueos);
+
+    return NULL;
+}
+
 void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t parametro)
 {
     t_estado estado_anterior = pcb->estado;
@@ -238,6 +286,28 @@ void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint
     pedido->tipo = tipo_io;
     pedido->parametro = parametro;
 
+    pthread_mutex_lock(&scheduler->mutex_bloqueos);
+
+    uint64_t id_bloqueo = scheduler->siguiente_id_bloqueo++;
+
+    t_bloqueo_activo *bloqueo = malloc(sizeof(t_bloqueo_activo));
+    bloqueo->id = id_bloqueo;
+    bloqueo->pcb = pcb;
+
+    list_add(scheduler->bloqueos_activos, bloqueo);
+
+    pthread_mutex_unlock(&scheduler->mutex_bloqueos);
+
+    pedido->id_bloqueo = id_bloqueo;
+
+    t_args_timeout *datos_timeout = malloc(sizeof(t_args_timeout));
+    datos_timeout->scheduler = scheduler;
+    datos_timeout->id_bloqueo = id_bloqueo;
+
+    pthread_t hilo_timeout;
+
+    pthread_create(&hilo_timeout, NULL, controlar_timeout_suspension, datos_timeout);
+    pthread_detach(hilo_timeout);
     pthread_mutex_lock(&cola_io->mutex_cola);
     queue_push(cola_io->pedidos, pedido);
     pthread_mutex_unlock(&cola_io->mutex_cola);
@@ -245,6 +315,7 @@ void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint
     sem_post(&cola_io->sem_pedidos);
     sem_post(&scheduler->sem_cpu_libre);
 }
+
 void inicializar_colas_io(t_scheduler *scheduler)
 {
     t_tipo_io tipos[] = {TIPO_IO_STDIN, TIPO_IO_STDOUT, TIPO_IO_SLEEP};
@@ -360,21 +431,67 @@ void *worker_cola_io(void *arg)
         }
 
         t_estado estado_anterior = pedido->pcb->estado;
-        pedido->pcb->estado = READY;
+        pthread_mutex_lock(&scheduler->mutex_bloqueos);
 
-        log_info(scheduler->logger, "## (%u) finalizó IO y pasa a READY",
-                 pedido->pcb->pid);
+        for (int i = 0; i < list_size(scheduler->bloqueos_activos); i++)
+        {
+            t_bloqueo_activo *bloqueo =
+                list_get(scheduler->bloqueos_activos, i);
 
-        log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
-                 pedido->pcb->pid,
-                 estado_a_string[estado_anterior],
-                 estado_a_string[pedido->pcb->estado]);
+            if (bloqueo->id == pedido->id_bloqueo)
+            {
+                list_remove(scheduler->bloqueos_activos, i);
+                free(bloqueo);
+                break;
+            }
+        }
 
-        pthread_mutex_lock(&scheduler->mutex_ready);
-        queue_push(scheduler->listo, pedido->pcb);
-        pthread_mutex_unlock(&scheduler->mutex_ready);
+        t_estado estado_anterior = pedido->pcb->estado;
 
-        sem_post(&scheduler->sem_ready);
+        if (pedido->pcb->estado == BLOCK)
+        {
+            pedido->pcb->estado = READY;
+
+            pthread_mutex_lock(&scheduler->mutex_ready);
+            queue_push(scheduler->listo, pedido->pcb);
+            pthread_mutex_unlock(&scheduler->mutex_ready);
+
+            sem_post(&scheduler->sem_ready);
+        }
+        else if (pedido->pcb->estado == SUSP_BLOCK)
+        {
+            pthread_mutex_lock(&scheduler->mutex_susp_block);
+
+            int cantidad = queue_size(scheduler->suspendidos_block);
+
+            for (int i = 0; i < cantidad; i++)
+            {
+                t_pcb *pcb_actual =
+                    queue_pop(scheduler->suspendidos_block);
+
+                if (pcb_actual != pedido->pcb)
+                {
+                    queue_push(scheduler->suspendidos_block, pcb_actual);
+                }
+            }
+
+            pthread_mutex_unlock(&scheduler->mutex_susp_block);
+
+            pedido->pcb->estado = SUSP_READY;
+
+            pthread_mutex_lock(&scheduler->mutex_susp_ready);
+            queue_push(scheduler->suspendidos_ready, pedido->pcb);
+            pthread_mutex_unlock(&scheduler->mutex_susp_ready);
+        }
+
+        log_info(
+            scheduler->logger,
+            "## (%u) Pasa del estado %s al estado %s",
+            pedido->pcb->pid,
+            estado_a_string[estado_anterior],
+            estado_a_string[pedido->pcb->estado]);
+
+        pthread_mutex_unlock(&scheduler->mutex_bloqueos);
 
         free(pedido);
     }

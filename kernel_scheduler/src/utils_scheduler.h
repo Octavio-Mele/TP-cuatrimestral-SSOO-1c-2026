@@ -3,17 +3,29 @@
 
 #include <utils/utils.h>
 
-typedef struct  {
-    t_queue* nuevo;
-    t_queue* listo;
-    t_list* colas_io;
-    t_list* procesos;
+typedef struct
+{
+    uint64_t id;
+    t_pcb *pcb;
+} t_bloqueo_activo;
+typedef struct
+{
+    t_queue *nuevo;
+    t_queue *listo;
+    t_list *colas_io;
+    t_queue *suspendidos_block;
+    t_queue *suspendidos_ready;
+    t_list *bloqueos_activos;
+    t_list *procesos;
     int socket_memoria;
 
     pthread_mutex_t mutex_new;
     pthread_mutex_t mutex_ready;
     pthread_mutex_t mutex_io;
     pthread_mutex_t mutex_procesos;
+    pthread_mutex_t mutex_susp_block;
+    pthread_mutex_t mutex_susp_ready;
+    pthread_mutex_t mutex_bloqueos;
 
     sem_t sem_new;
     sem_t sem_ready;
@@ -21,42 +33,54 @@ typedef struct  {
 
     int socket_cpu;
 
-    t_log* logger;
-    char* algoritmo;
+    t_log *logger;
+    char *algoritmo;
     int quantum;
+    int suspension_timeout;
+    uint64_t siguiente_id_bloqueo;
 } t_scheduler;
 typedef struct {
-    t_pcb* pcb;
+    t_scheduler* scheduler;
+    uint64_t id_bloqueo;
+} t_args_timeout;
+typedef struct
+{
+    t_pcb *pcb;
     t_tipo_io tipo;
     uint32_t parametro;
+    uint64_t id_bloqueo;
 } t_pedido_io;
 
-typedef struct {
+typedef struct
+{
     t_tipo_io tipo;
     int socket_io;
     bool io_conectada;
-    t_queue* pedidos;
+    t_queue *pedidos;
     pthread_mutex_t mutex_cola;
     sem_t sem_pedidos;
-    t_scheduler* scheduler;
+    t_scheduler *scheduler;
 } t_cola_io;
 
-typedef struct {
+typedef struct
+{
     int cliente_fd;
-    t_log* logger;
-    t_scheduler* scheduler;
+    t_log *logger;
+    t_scheduler *scheduler;
 } t_args_cliente_scheduler;
 
-void* atender_cliente_scheduler(void* arg);
-void* planificador_largo_plazo(void*);
-void* planificador_corto_plazo(void*);
-void enviar_proceso_a_cpu(int socket_cpu, t_pcb* pcb);
-void recibir_contexto_cpu(t_scheduler* scheduler, t_pcb* pcb);
-void bloquear_por_io(t_scheduler* scheduler, t_pcb* pcb, t_tipo_io tipo_io, uint32_t parametro);
-void inicializar_colas_io(t_scheduler* scheduler);
-t_cola_io* buscar_cola_io(t_scheduler* scheduler, t_tipo_io tipo_io);
-void registrar_io(t_scheduler* scheduler, int socket_io, t_tipo_io tipo_io);
-void* worker_cola_io(void* arg);
-void* monitor_bsod_largo_plazo(void* arg);
-void finalizar_todos_por_bsod(t_scheduler* scheduler);
+void *atender_cliente_scheduler(void *arg);
+void *planificador_largo_plazo(void *);
+void *planificador_corto_plazo(void *);
+void enviar_proceso_a_cpu(int socket_cpu, t_pcb *pcb);
+void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb);
+void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t parametro);
+void inicializar_colas_io(t_scheduler *scheduler);
+t_cola_io *buscar_cola_io(t_scheduler *scheduler, t_tipo_io tipo_io);
+void registrar_io(t_scheduler *scheduler, int socket_io, t_tipo_io tipo_io);
+void *worker_cola_io(void *arg);
+void *monitor_bsod_largo_plazo(void *arg);
+void finalizar_todos_por_bsod(t_scheduler *scheduler);
+void* controlar_timeout_suspension(void* arg);
+//void mover_susp_ready_a_ready(t_scheduler* scheduler); ver con mem stick
 #endif

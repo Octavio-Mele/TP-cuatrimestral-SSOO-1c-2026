@@ -14,6 +14,9 @@ int main(int argc, char *argv[])
     t_queue *listo = queue_create();
     t_list *colas_io = list_create();
     t_list *procesos = list_create();
+    t_queue *suspendidos_block = queue_create();
+    t_queue *suspendidos_ready = queue_create();
+    t_list *bloqueos_activos = list_create();
 
     int conexion; // socket para conectarse al kernel memory
     char *ip;
@@ -21,6 +24,7 @@ int main(int argc, char *argv[])
     char *puertoks_sv;
     char *algoritmo;
     int quantum;
+    int suspension_timeout;
 
     int server_fd;  // socket servidor
     int cliente_fd; // socket de cliente
@@ -43,6 +47,7 @@ int main(int argc, char *argv[])
     puertoks_sv = config_get_string_value(config, "PUERTOKS_SV");
     algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
     quantum = config_get_int_value(config, "RR_QUANTUM");
+    suspension_timeout = config_get_int_value(config, "SUSPENSION_TIMEOUT");
 
     t_scheduler *scheduler = malloc(sizeof(t_scheduler));
 
@@ -52,14 +57,22 @@ int main(int argc, char *argv[])
     scheduler->socket_memoria = -1;
     scheduler->colas_io = colas_io;
     inicializar_colas_io(scheduler);
+    scheduler->suspendidos_block = suspendidos_block;
+    scheduler->suspendidos_ready = suspendidos_ready;
+    scheduler->bloqueos_activos = bloqueos_activos;
     scheduler->logger = logger;
     scheduler->algoritmo = algoritmo;
     scheduler->quantum = quantum;
+    scheduler->suspension_timeout = suspension_timeout;
+    scheduler->siguiente_id_bloqueo = 0;
     scheduler->socket_cpu = -1;
 
     pthread_mutex_init(&scheduler->mutex_new, NULL);
     pthread_mutex_init(&scheduler->mutex_ready, NULL);
     pthread_mutex_init(&scheduler->mutex_io, NULL);
+    pthread_mutex_init(&scheduler->mutex_susp_block, NULL);
+    pthread_mutex_init(&scheduler->mutex_susp_ready, NULL);
+    pthread_mutex_init(&scheduler->mutex_bloqueos, NULL);
     pthread_mutex_init(&scheduler->mutex_procesos, NULL);
     sem_init(&scheduler->sem_new, 0, 0);
     // Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor
@@ -120,7 +133,7 @@ int main(int argc, char *argv[])
 
     pthread_t hilo_monitor_bsod;
 
-    pthread_create(&hilo_monitor_bsod,NULL,monitor_bsod_largo_plazo,scheduler);
+    pthread_create(&hilo_monitor_bsod, NULL, monitor_bsod_largo_plazo, scheduler);
     pthread_detach(hilo_monitor_bsod);
 
     server_fd = iniciar_servidor(logger, puertoks_sv); // inicia el servidor para recibir conexiones de CPU e IO
