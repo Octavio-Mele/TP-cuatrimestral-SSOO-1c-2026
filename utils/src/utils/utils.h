@@ -40,8 +40,8 @@ typedef enum {
     CARGAR_CONTEXTO,       
     COMPACTAR,             
     COMPACTAR_OK,          
-    SUSPENDER_PROCESO,     // KS → KM: mover segmentos a SWAP (CP Final)
-    DESSUSPENDER_PROCESO,  // KS → KM: restaurar segmentos desde SWAP (CP Final)
+    SUSPENDER_PROCESO,     // ks a km: mover segmentos a swap: para check final
+    DESSUSPENDER_PROCESO,  // ks a km: restaurar segmentos desde swap: para check final
 } op_code;
 
 //Instrucciones
