@@ -6,6 +6,8 @@
 
 //variables lgobales
 t_list *lista_procesos;
+t_list* lista_huecos;
+t_list* lista_memory_sticks;
 pthread_mutex_t mutex_procesos = PTHREAD_MUTEX_INITIALIZER;
 char     *scripts_basepath;
 uint32_t  instruction_delay_ms;
@@ -279,8 +281,33 @@ void despachar_cliente(int cliente_fd, t_log *logger) {
             }
     
            case MEMORY_STICK: {
+                int32_t id;
                 uint32_t tamanio;
+                recv(cliente_fd, &id, sizeof(int32_t), MSG_WAITALL);
                 recv(cliente_fd, &tamanio, sizeof(uint32_t), MSG_WAITALL);
+
+                t_memory_stick* ms = malloc(sizeof(t_memory_stick));
+                ms->socket = cliente_fd;
+                ms->id = id;
+                ms->tamanio = tamanio;
+
+                if(list_is_empty(lista_memory_sticks)){
+                    ms->base_global = 0;
+                }
+                else{
+                    t_memory_stick* ultimo = list_get(lista_memory_sticks, list_size(lista_memory_sticks) - 1);
+                    ms->base_global = ultimo->base_global + ultimo->tamanio;
+                }
+
+                list_add(lista_memory_sticks, ms);
+
+                t_hueco* hueco = malloc(sizeof(t_hueco));
+
+                hueco->base = ms->base_global;
+                hueco->tamanio = ms->tamanio;
+
+                list_add(lista_huecos, hueco);
+
                 log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio);
                 send(cliente_fd, &ok, sizeof(int8_t), 0);
                 break;
@@ -327,6 +354,8 @@ int main(int argc, char *argv[])
     instruction_delay_ms = (uint32_t)config_get_int_value(config, "INSTRUCTION_DELAY");
  
     lista_procesos = list_create();
+    lista_huecos = list_create();
+    lista_memory_sticks = list_create();
  
     int server_fd = iniciar_servidor(logger, puertokm_sv);
     

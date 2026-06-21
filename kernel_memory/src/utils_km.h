@@ -14,12 +14,30 @@ typedef enum { //ver y lo sacamos
     OP_KM_END_PROCESS     = 25,
 } t_op_km;
 
-typedef struct
-{
+typedef struct{
     uint32_t pid;
     char** instrucciones;
     uint32_t cant_instrucciones;
+    t_list* tabla_segmentos;
 } t_proceso_km;
+
+typedef struct {
+    uint32_t id_segmento;
+    uint32_t base;
+    uint32_t limite;
+} t_segmento;
+
+typedef struct {
+    uint32_t base;
+    uint32_t tamanio;
+} t_hueco;
+
+typedef struct {
+    int socket;
+    uint32_t id;
+    uint32_t tamanio;
+    uint32_t base_global;
+} t_memory_stick;
 
 t_proceso_km *search_process(uint32_t pid);
 bool process_exists(uint32_t pid);
