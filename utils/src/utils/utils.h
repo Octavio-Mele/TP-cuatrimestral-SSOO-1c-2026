@@ -32,9 +32,16 @@ typedef enum {
     CREAR_PROCESO,
     MEMORIA_CORRUPTA, // op code para el BSOD (mem corrupta)
     DESPACHAR_PROCESO,
-    //FINALIZAR_PROCESO,
-    //CREAR_SEGMENTO,
-    //ELIMINAR_SEGMENTO
+    FINALIZAR_PROCESO,     
+    CREAR_SEGMENTO,        // pedir memoria para un segmento
+    ELIMINAR_SEGMENTO,     
+    GET_FREE_SPACE,        
+    GUARDAR_CONTEXTO,      
+    CARGAR_CONTEXTO,       
+    COMPACTAR,             
+    COMPACTAR_OK,          
+    SUSPENDER_PROCESO,     // ks a km: mover segmentos a swap: para check final
+    DESSUSPENDER_PROCESO,  // ks a km: restaurar segmentos desde swap: para check final
 } op_code;
 
 //Instrucciones
