@@ -23,6 +23,8 @@ int main(int argc, char *argv[])
     char *puertokm;
     char *puertoks_sv;
     char *algoritmo;
+    char **algoritmos_colas;
+    char *queue_preemption;
     int quantum;
     int suspension_timeout;
 
@@ -48,11 +50,26 @@ int main(int argc, char *argv[])
     algoritmo = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
     quantum = config_get_int_value(config, "RR_QUANTUM");
     suspension_timeout = config_get_int_value(config, "SUSPENSION_TIMEOUT");
+    algoritmos_colas = config_get_array_value(config, "QUEUES_ALGORITHMS");
+    queue_preemption = config_get_string_value(config, "QUEUE_PREEMPTION");
+
+    t_list *colas_ready = list_create();
+    int cantidad_colas = 0;
+
+    while (algoritmos_colas[cantidad_colas] != NULL)
+    {
+        list_add(colas_ready, queue_create());
+        cantidad_colas++;
+    }
 
     t_scheduler *scheduler = malloc(sizeof(t_scheduler));
 
     scheduler->nuevo = nuevo;
     scheduler->listo = listo;
+    scheduler->colas_ready = colas_ready;
+    scheduler->algoritmos_colas = algoritmos_colas;
+    scheduler->cantidad_colas = cantidad_colas;
+    scheduler->desalojo_entre_colas = strcmp(queue_preemption, "TRUE") == 0;
     scheduler->procesos = procesos;
     scheduler->socket_memoria = -1;
     scheduler->colas_io = colas_io;
@@ -96,7 +113,7 @@ int main(int argc, char *argv[])
         {
             t_pcb *pcb = malloc(sizeof(t_pcb));
             pcb->pid = (uint32_t)(i - 2);
-            pcb->prioridad = 0;
+            pcb->prioridad = 0; //aca q pasa
             pcb->estado = NEW;
             memset(&pcb->registros, 0, sizeof(t_registros));
             pcb->tabla_segmentos = list_create();

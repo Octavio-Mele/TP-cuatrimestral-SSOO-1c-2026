@@ -12,6 +12,10 @@ typedef struct
 {
     t_queue *nuevo;
     t_queue *listo;
+    t_list *colas_ready;
+    char **algoritmos_colas;
+    int cantidad_colas;
+    bool desalojo_entre_colas;
     t_list *colas_io;
     t_queue *suspendidos_block;
     t_queue *suspendidos_ready;
@@ -83,4 +87,7 @@ void *monitor_bsod_largo_plazo(void *arg);
 void finalizar_todos_por_bsod(t_scheduler *scheduler);
 void* controlar_timeout_suspension(void* arg);
 //void mover_susp_ready_a_ready(t_scheduler* scheduler); ver con mem stick
+bool encolar_ready(t_scheduler *scheduler, t_pcb *pcb);
+t_pcb *desencolar_ready(t_scheduler *scheduler);
+char *algoritmo_para_pcb(t_scheduler *scheduler, t_pcb *pcb);
 #endif

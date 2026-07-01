@@ -79,7 +79,11 @@ void *planificador_largo_plazo(void *arg)
                  estado_a_string[pcb_a_planificar->estado]);
 
         pthread_mutex_lock(&scheduler->mutex_ready);
-        queue_push(scheduler->listo, pcb_a_planificar);
+        if (!encolar_ready(scheduler, pcb_a_planificar))
+        {
+            pthread_mutex_unlock(&scheduler->mutex_ready);
+            continue;
+        }//esto queda dentro del mutex. El sem_post(&scheduler->sem_ready); queda igual, pero solo se ejecuta si pudo encolarse.
         pthread_mutex_unlock(&scheduler->mutex_ready);
 
         sem_post(&scheduler->sem_ready); // avisa q hay un proceso disponible en READY
@@ -110,8 +114,16 @@ void *planificador_corto_plazo(void *arg)
         sem_wait(&scheduler->sem_cpu_libre);
 
         pthread_mutex_lock(&scheduler->mutex_ready);
-        t_pcb *pcb_a_ejecutar = queue_pop(scheduler->listo);
+        t_pcb *pcb_a_ejecutar = desencolar_ready(scheduler);
         pthread_mutex_unlock(&scheduler->mutex_ready);
+
+        if (pcb_a_ejecutar == NULL)
+        {
+            sem_post(&scheduler->sem_cpu_libre);
+            continue;
+        }
+
+        char *algoritmo_ejecucion = algoritmo_para_pcb(scheduler, pcb_a_ejecutar);
 
         t_estado estado_anterior = pcb_a_ejecutar->estado;
         pcb_a_ejecutar->estado = EXEC;
@@ -121,14 +133,14 @@ void *planificador_corto_plazo(void *arg)
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb_a_ejecutar->estado]);
 
-        if (strcmp(scheduler->algoritmo, "FIFO") == 0)
+        if (strcmp(algoritmo_ejecucion, "FIFO") == 0)
         {
             log_info(scheduler->logger, "## (%u) Ejecutando por FIFO", pcb_a_ejecutar->pid);
 
             enviar_proceso_a_cpu(scheduler->socket_cpu, pcb_a_ejecutar);
             recibir_contexto_cpu(scheduler, pcb_a_ejecutar);
         }
-        else if (strcmp(scheduler->algoritmo, "RR") == 0)
+        else if (strcmp(algoritmo_ejecucion, "RR") == 0)
         {
             log_info(scheduler->logger, "## (%u) Ejecutando por RR con quantum %d ms",
                      pcb_a_ejecutar->pid,
@@ -145,12 +157,12 @@ void *planificador_corto_plazo(void *arg)
                      estado_a_string[pcb_a_ejecutar->estado]);
 
             pthread_mutex_lock(&scheduler->mutex_ready);
-            queue_push(scheduler->listo, pcb_a_ejecutar);
+            encolar_ready(scheduler, pcb_a_ejecutar);
             pthread_mutex_unlock(&scheduler->mutex_ready);
 
             sem_post(&scheduler->sem_cpu_libre);
             sem_post(&scheduler->sem_ready);
-        }
+        
         else
         {
             log_warning(scheduler->logger, "Algoritmo de corto plazo desconocido: %s",
@@ -453,7 +465,13 @@ void *worker_cola_io(void *arg)
             pedido->pcb->estado = READY;
 
             pthread_mutex_lock(&scheduler->mutex_ready);
-            queue_push(scheduler->listo, pedido->pcb);
+            if (!encolar_ready(scheduler, pedido->pcb))
+            {
+                pthread_mutex_unlock(&scheduler->mutex_ready);
+                pthread_mutex_unlock(&scheduler->mutex_bloqueos);
+                free(pedido);
+                continue;
+            }
             pthread_mutex_unlock(&scheduler->mutex_ready);
 
             sem_post(&scheduler->sem_ready);
@@ -497,4 +515,56 @@ void *worker_cola_io(void *arg)
     }
 
     return NULL;
+}
+
+bool encolar_ready(t_scheduler *scheduler, t_pcb *pcb)
+{
+    if (strcmp(scheduler->algoritmo, "CMN") == 0)
+    {
+        if (pcb->prioridad >= (uint32_t)scheduler->cantidad_colas)
+        {
+            log_warning(scheduler->logger,
+                        "## (%u) Prioridad fuera de rango: %u",
+                        pcb->pid,
+                        pcb->prioridad);
+            return false;
+        }
+
+        t_queue *cola = list_get(scheduler->colas_ready, pcb->prioridad);
+        queue_push(cola, pcb);
+        return true;
+    }
+
+    queue_push(scheduler->listo, pcb);
+    return true;
+}
+
+t_pcb *desencolar_ready(t_scheduler *scheduler)
+{
+    if (strcmp(scheduler->algoritmo, "CMN") == 0)
+    {
+        for (int i = 0; i < scheduler->cantidad_colas; i++)
+        {
+            t_queue *cola = list_get(scheduler->colas_ready, i);
+
+            if (!queue_is_empty(cola))
+            {
+                return queue_pop(cola);
+            }
+        }
+
+        return NULL;
+    }
+
+    return queue_pop(scheduler->listo);
+}
+
+char *algoritmo_para_pcb(t_scheduler *scheduler, t_pcb *pcb)
+{
+    if (strcmp(scheduler->algoritmo, "CMN") == 0)
+    {
+        return scheduler->algoritmos_colas[pcb->prioridad];
+    }
+
+    return scheduler->algoritmo;
 }
