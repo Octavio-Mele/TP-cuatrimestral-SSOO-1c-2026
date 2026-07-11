@@ -16,7 +16,7 @@ typedef struct {
 t_instrucciones filtrar_instruccion(char*);
 char* recibir_instruccion(int);
 char* solicitar_instruccion(int, uint32_t , uint32_t);
-void ejecutar_proceso(int, int, t_registros* , uint32_t , uint32_t , t_list*, t_log* );
+void ejecutar_proceso(int, int, int, t_registros* , uint32_t , uint32_t , t_list*, t_log* );
 uint32_t obtener_valor_registro(t_registros*, char* );
 int obtener_tamanio_registro(char*);
 void asignar_valor_registro(t_registros* , char*, uint32_t );

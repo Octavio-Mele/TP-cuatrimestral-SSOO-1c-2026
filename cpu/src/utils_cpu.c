@@ -1,7 +1,7 @@
 #include "utils_cpu.h"
 
 //------------------- Ciclo de Instrucción de la CPU -------------------//
-void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros *registros, uint32_t pid, uint32_t tam_max_segmento, t_list *tabla_segmentos, t_log *logger)
+void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_registros *registros, uint32_t pid, uint32_t tam_max_segmento, t_list *tabla_segmentos, t_log *logger)
 {
     bool esta_activo = true;
     while (esta_activo)
@@ -101,18 +101,18 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros *regist
             t_paquete *paq_lectura = crear_paquete(LECTURA);
             agregar_a_paquete(paq_lectura, &dir_fisica, sizeof(uint32_t));
             agregar_a_paquete(paq_lectura, &tamanio_a_leer, sizeof(int));
-            enviar_paquete(paq_lectura, socket_memoria);
+            enviar_paquete(paq_lectura, socket_ms);
             eliminar_paquete(paq_lectura);
 
             // Recepción de la respuesta del Memory Stick
-            int cod_resp = recibir_operacion(socket_memoria); // código de operación de vuelta
+            int cod_resp = recibir_operacion(socket_ms); // código de operación de vuelta
             if (cod_resp == -1)
             {
                 log_error(logger, "## PID: %u - Se perdió la conexión con Memory Stick durante MOV_IN", pid);
                 esta_activo = false;
                 break;
             }
-            t_list *resp = recibir_paquete(socket_memoria);
+            t_list *resp = recibir_paquete(socket_ms);
 
             // Asignamos el valor leído al registro destino dependiendo de su tamaño
             if (tamanio_a_leer == 1)
@@ -127,7 +127,6 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros *regist
                 asignar_valor_registro(registros, tokens[1], *valor_32);
                 log_info(logger, "## PID: %u - MOV_IN exitoso. Leído: %u desde la DF: %u", pid, *valor_32, dir_fisica);
             }
-
             list_destroy_and_destroy_elements(resp, free);
         }
         break;
@@ -160,11 +159,11 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_registros *regist
             agregar_a_paquete(paq_escritura, &dir_fisica, sizeof(uint32_t));
             agregar_a_paquete(paq_escritura, &tamanio_a_escribir, sizeof(int));
             agregar_a_paquete(paq_escritura, &valor_registro, tamanio_a_escribir);
-            enviar_paquete(paq_escritura, socket_memoria);
+            enviar_paquete(paq_escritura, socket_ms);
             eliminar_paquete(paq_escritura);
 
             // Esperamos el OK (código de operación de confirmación) de la memoria
-            int confirmacion = recibir_operacion(socket_memoria);
+            int confirmacion = recibir_operacion(socket_ms);
             if (confirmacion >= 0)
             {
                 log_info(logger, "## PID: %u - MOV_OUT exitoso. Escrito valor: %u en la DF: %u", pid, valor_registro, dir_fisica);
