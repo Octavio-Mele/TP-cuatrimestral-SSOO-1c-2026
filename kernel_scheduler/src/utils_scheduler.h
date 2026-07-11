@@ -68,7 +68,8 @@ typedef struct
 {
     t_pcb *pcb;
     t_tipo_io tipo;
-    uint32_t parametro;
+    uint32_t direccion_logica;
+    uint32_t parametro; // tamaño (STDIN/STDOUT) o tiempo (SLEEP)
     uint64_t id_bloqueo;
 } t_pedido_io;
 
@@ -95,7 +96,7 @@ void *planificador_largo_plazo(void *);
 void *planificador_corto_plazo(void *);
 void enviar_proceso_a_cpu(int socket_cpu, t_pcb *pcb);
 void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu);
-void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t parametro);
+void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t direccion_logica, uint32_t parametro);
 void inicializar_colas_io(t_scheduler *scheduler);
 t_cola_io *buscar_cola_io(t_scheduler *scheduler, t_tipo_io tipo_io);
 void registrar_io(t_scheduler *scheduler, int socket_io, t_tipo_io tipo_io);

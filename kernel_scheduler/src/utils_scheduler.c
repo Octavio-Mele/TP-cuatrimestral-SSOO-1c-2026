@@ -200,10 +200,10 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
     }
 
     t_list *valores = recibir_paquete(socket_cpu);
-
     uint32_t *pid_recibido = list_get(valores, 0);
-    uint32_t *parametro_extra = list_get(valores, 1);
-    t_registros *registros_actualizados = list_get(valores, 2);
+    uint32_t *direccion_logica = list_get(valores, 1);
+    uint32_t *parametro_extra = list_get(valores, 2);
+    t_registros *registros_actualizados = list_get(valores, 3);
 
     if (*pid_recibido != pcb->pid)
     {
@@ -217,15 +217,15 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
 
     if (motivo == DESALOJO_SLEEP)
     {
-        bloquear_por_io(scheduler, pcb, TIPO_IO_SLEEP, *parametro_extra);
+        bloquear_por_io(scheduler, pcb, TIPO_IO_SLEEP, 0, *parametro_extra);
     }
     else if (motivo == DESALOJO_STDIN)
     {
-        bloquear_por_io(scheduler, pcb, TIPO_IO_STDIN, *parametro_extra);
+        bloquear_por_io(scheduler, pcb, TIPO_IO_STDIN, *direccion_logica, *parametro_extra);
     }
     else if (motivo == DESALOJO_STDOUT)
     {
-        bloquear_por_io(scheduler, pcb, TIPO_IO_STDOUT, *parametro_extra);
+        bloquear_por_io(scheduler, pcb, TIPO_IO_STDOUT, *direccion_logica, *parametro_extra);
     }
     else if (motivo == DESALOJO_EXIT)
     {
@@ -236,7 +236,6 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
                  pcb->pid,
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb->estado]);
-
     }
     else if (motivo == DESALOJO_FIN_QUANTUM)
     {
@@ -341,7 +340,7 @@ void *controlar_timeout_suspension(void *arg)
     return NULL;
 }
 
-void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t parametro)
+void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t direccion_logica, uint32_t parametro)
 {
     t_estado estado_anterior = pcb->estado;
     pcb->estado = BLOCK;
@@ -356,6 +355,7 @@ void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint
     t_pedido_io *pedido = malloc(sizeof(t_pedido_io));
     pedido->pcb = pcb;
     pedido->tipo = tipo_io;
+    pedido->direccion_logica = direccion_logica;
     pedido->parametro = parametro;
 
     pthread_mutex_lock(&scheduler->mutex_bloqueos);

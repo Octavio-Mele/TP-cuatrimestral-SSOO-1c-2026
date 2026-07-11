@@ -13,7 +13,7 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
         {
             recv(socket_kernel, &hay_interrupcion, sizeof(int), MSG_WAITALL); // consumir de verdad
             log_info(logger, "## Interrupción recibida");
-            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_FIN_QUANTUM, 0);
+            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_FIN_QUANTUM, 0, 0);
             esta_activo = false;
             break;
         }
@@ -67,21 +67,25 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
             // Convertimos el tiempo que viene de tokens[1] a número
             uint32_t tiempo_sleep = (uint32_t)atoi(tokens[1]);
             // Envíamos el contexto con motivo SLEEP
-            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SLEEP, tiempo_sleep);
+            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SLEEP, 0, tiempo_sleep);
             esta_activo = false; // Salimos del ciclo de instrucción
             break;
 
         case STDIN:
-            log_info(logger, "## PID: %u - Ejecutando: STDIN", pid);
+            uint32_t dir_logica_stdin = obtener_valor_registro(registros, tokens[1]);
+            uint32_t tamanio_stdin = obtener_valor_registro(registros, tokens[2]);
+            log_info(logger, "## PID: %u - Ejecutando: STDIN - %s %s", pid, tokens[1], tokens[2]);
             registros->PC++;
-            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_STDIN, 0);
+            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_STDIN, dir_logica_stdin, tamanio_stdin);
             esta_activo = false;
             break;
 
         case STDOUT:
-            log_info(logger, "## PID: %u - Ejecutando: STDOUT", pid);
+            uint32_t dir_logica_stdout = obtener_valor_registro(registros, tokens[1]);
+            uint32_t tamanio_stdout = obtener_valor_registro(registros, tokens[2]);
+            log_info(logger, "## PID: %u - Ejecutando: STDOUT - %s %s", pid, tokens[1], tokens[2]);
             registros->PC++;
-            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_STDOUT, 0);
+            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_STDOUT, dir_logica_stdout, tamanio_stdout);
             esta_activo = false;
             break;
 
@@ -101,7 +105,7 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
             {
                 log_error(logger, "## PID: %u - Error: Segmentation Fault (Segmento: %u, Offset: %u)", pid, num_segmento, desplazamiento);
                 registros->PC++; // Incrementamos por consistencia antes de desalojar
-                devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT, 0);
+                devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT,0 ,0);
                 esta_activo = false;
                 break;
             }
@@ -158,7 +162,7 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
             {
                 log_error(logger, "## PID: %u - Error: Segmentation Fault (Segmento: %u, Offset: %u)", pid, num_segmento, desplazamiento);
                 registros->PC++;
-                devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT, 0);
+                devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT, 0, 0);
                 esta_activo = false;
                 break;
             }
@@ -186,7 +190,7 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
             log_info(logger, "## PID: %u - Ejecutando: EXIT", pid);
             registros->PC++; // aunque el proceso termina, lo incrementamos por consistencia
             // Enviamos el contexto con motivo EXIT (parámetro extra en 0)
-            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_EXIT, 0);
+            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_EXIT, 0, 0);
             esta_activo = false;
             break;
 
@@ -354,17 +358,13 @@ void asignar_valor_registro(t_registros *registros, char *nombre_registro, uint3
 }
 
 //------------------- Devolución de contexto a KS -------------------//
-void devolver_contexto_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, int8_t motivo, uint32_t parametro_extra)
+void devolver_contexto_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, int8_t motivo, uint32_t direccion_logica, uint32_t tamanio_o_tiempo)
 {
-    // Creación del paquete con el mótivo de desalojo
     t_paquete *paquete = crear_paquete((op_code)motivo);
-
-    // Agregado de PID, parámetro extra (en SLEEP el tiempo, en EXIT 0) y struct de registros completo
     agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &parametro_extra, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &direccion_logica, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &tamanio_o_tiempo, sizeof(uint32_t));
     agregar_a_paquete(paquete, registros, sizeof(t_registros));
-
-    // Envío del paquete y liberación de memoria
     enviar_paquete(paquete, socket_kernel);
     eliminar_paquete(paquete);
 }
