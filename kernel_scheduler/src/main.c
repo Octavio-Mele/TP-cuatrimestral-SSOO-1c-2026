@@ -76,14 +76,18 @@ int main(int argc, char *argv[])
     inicializar_colas_io(scheduler);
     scheduler->suspendidos_block = suspendidos_block;
     scheduler->suspendidos_ready = suspendidos_ready;
-   scheduler->bloqueos_activos = bloqueos_activos;
+    scheduler->bloqueos_activos = bloqueos_activos;
     scheduler->logger = logger;
     scheduler->algoritmo = algoritmo;
     scheduler->quantum = quantum;
     scheduler->suspension_timeout = suspension_timeout;
     scheduler->siguiente_id_bloqueo = 0;
     scheduler->cpus_conectadas = list_create();
+    scheduler->cpus_pendientes_desalojo = 0;
+    scheduler->compactando = false;
 
+
+    pthread_mutex_init(&scheduler->mutex_compactacion, NULL);
     pthread_mutex_init(&scheduler->mutex_cpus, NULL);
     pthread_mutex_init(&scheduler->mutex_new, NULL);
     pthread_mutex_init(&scheduler->mutex_ready, NULL);
@@ -92,7 +96,9 @@ int main(int argc, char *argv[])
     pthread_mutex_init(&scheduler->mutex_susp_ready, NULL);
     pthread_mutex_init(&scheduler->mutex_bloqueos, NULL);
     pthread_mutex_init(&scheduler->mutex_procesos, NULL);
+    
     sem_init(&scheduler->sem_new, 0, 0);
+    sem_init(&scheduler->sem_desalojo_completo, 0, 0);
     // Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor
     // hacer sem_post(&sem_new) cada vez que agregan un PCB a NEW.
     sem_init(&scheduler->sem_ready, 0, 0);
@@ -114,7 +120,7 @@ int main(int argc, char *argv[])
         {
             t_pcb *pcb = malloc(sizeof(t_pcb));
             pcb->pid = (uint32_t)(i - 2);
-            pcb->prioridad = 0; //aca q pasa
+            pcb->prioridad = 0; // aca q pasa
             pcb->estado = NEW;
             memset(&pcb->registros, 0, sizeof(t_registros));
             pcb->tabla_segmentos = list_create();

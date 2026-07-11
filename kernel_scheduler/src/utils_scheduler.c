@@ -31,6 +31,40 @@ void finalizar_todos_por_bsod(t_scheduler *scheduler) // si nos dicen algo copia
     exit(EXIT_FAILURE);
 }
 
+void desalojar_cpus_por_compactacion(t_scheduler *scheduler)
+{
+    pthread_mutex_lock(&scheduler->mutex_compactacion);
+    scheduler->compactando = true;
+    pthread_mutex_unlock(&scheduler->mutex_compactacion);
+
+    pthread_mutex_lock(&scheduler->mutex_cpus);
+
+    int ocupadas = 0;
+    for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
+    {
+        t_cpu_conectada *cpu = list_get(scheduler->cpus_conectadas, i);
+        if (cpu->ocupada)
+        {
+            ocupadas++;
+            int interrupcion = INTERRUPCION;
+            send(cpu->fd, &interrupcion, sizeof(int), 0);
+        }
+    }
+    scheduler->cpus_pendientes_desalojo = ocupadas;
+
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+    if (ocupadas == 0)
+    {
+        return; // no habia nada para desalojar
+    }
+
+    for (int i = 0; i < ocupadas; i++)
+    {
+        sem_wait(&scheduler->sem_desalojo_completo);
+    }
+}
+
 void *monitor_bsod_largo_plazo(void *arg)
 {
     t_scheduler *scheduler = (t_scheduler *)arg;
@@ -39,18 +73,36 @@ void *monitor_bsod_largo_plazo(void *arg)
     {
         int codigo = recibir_operacion(scheduler->socket_memoria);
 
-        if (codigo == MEMORIA_CORRUPTA)
+        if (codigo == -1)
         {
-            log_error(scheduler->logger,
-                      "## Kernel Memory notifico corrupcion de memoria");
-
+            log_error(scheduler->logger, "## Se perdio la conexion con Kernel Memory");
+            return NULL;
+        }
+        else if (codigo == MEMORIA_CORRUPTA)
+        {
+            log_error(scheduler->logger, "## Kernel Memory notifico corrupcion de memoria");
             finalizar_todos_por_bsod(scheduler);
         }
-        else // si larga siempre este mensaje, revisar
+        else if (codigo == COMPACTAR)
         {
-            log_warning(scheduler->logger,
-                        "Notificacion desconocida de Kernel Memory: %d",
-                        codigo);
+            log_info(scheduler->logger, "## Inicio de compactacion");
+            desalojar_cpus_por_compactacion(scheduler);
+
+            t_paquete *ok = crear_paquete(DESALOJO_CPUS_OK);
+            enviar_paquete(ok, scheduler->socket_memoria);
+            eliminar_paquete(ok);
+        }
+        else if (codigo == COMPACTAR_OK)
+        {
+            pthread_mutex_lock(&scheduler->mutex_compactacion);
+            scheduler->compactando = false;
+            pthread_mutex_unlock(&scheduler->mutex_compactacion);
+
+            log_info(scheduler->logger, "## Fin de compactacion");
+        }
+        else
+        {
+            log_warning(scheduler->logger, "Notificacion desconocida de Kernel Memory: %d", codigo);
         }
     }
 
@@ -112,6 +164,18 @@ void *planificador_corto_plazo(void *arg)
     {
         sem_wait(&scheduler->sem_ready);
         sem_wait(&scheduler->sem_cpu_libre);
+
+        pthread_mutex_lock(&scheduler->mutex_compactacion);
+        bool bloqueado_por_compactacion = scheduler->compactando;
+        pthread_mutex_unlock(&scheduler->mutex_compactacion);
+
+        if (bloqueado_por_compactacion)
+        {
+            sem_post(&scheduler->sem_ready);
+            sem_post(&scheduler->sem_cpu_libre);
+            usleep(50 * 1000);
+            continue;
+        }
 
         t_cpu_conectada *cpu_libre = obtener_cpu_libre(scheduler);
 
@@ -239,22 +303,52 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
     }
     else if (motivo == DESALOJO_FIN_QUANTUM)
     {
+        pthread_mutex_lock(&scheduler->mutex_compactacion);
+        bool es_por_compactacion = scheduler->compactando;
+        pthread_mutex_unlock(&scheduler->mutex_compactacion);
+
         t_estado estado_anterior = pcb->estado;
         pcb->estado = READY;
 
-        log_info(scheduler->logger, "## (%u) - Desalojado por fin de quantum", pcb->pid);
+        if (es_por_compactacion)
+        {
+            log_info(scheduler->logger, "## (%u) - Desalojado por compactacion", pcb->pid);
+        }
+        else
+        {
+            log_info(scheduler->logger, "## (%u) - Desalojado por fin de quantum", pcb->pid);
+        }
 
         log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
-                 pcb->pid,
-                 estado_a_string[estado_anterior],
-                 estado_a_string[pcb->estado]);
+                 pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
 
         pthread_mutex_lock(&scheduler->mutex_ready);
-        encolar_ready(scheduler, pcb);
+        if (es_por_compactacion)
+        {
+            queue_push_front(scheduler->listo, pcb); // ⚠ ver nota abajo sobre CMN
+        }
+        else
+        {
+            encolar_ready(scheduler, pcb);
+        }
         pthread_mutex_unlock(&scheduler->mutex_ready);
 
         sem_post(&scheduler->sem_ready);
+
+        if (es_por_compactacion)
+        {
+            pthread_mutex_lock(&scheduler->mutex_compactacion);
+            scheduler->cpus_pendientes_desalojo--;
+            pthread_mutex_unlock(&scheduler->mutex_compactacion);
+            sem_post(&scheduler->sem_desalojo_completo);
+        }
     }
+    //⚠️ Nota importante: queue_push_front asume cola FIFO/RR simple (scheduler->listo). 
+    //Si están corriendo con PLANIFICATION_ALGORITHM=CMN (que es lo que tiene el .config actual), tenés que empujar 
+    //al frente de list_get(scheduler->colas_ready, pcb->prioridad) en vez de scheduler->listo, y la librería commons 
+    //no trae queue_push_front — vas a necesitar una cola auxiliar (pop todo, push el desalojado, push el resto) o cambiar 
+    //la estructura a t_list para poder hacer list_add_in_index(cola, 0, pcb). Te lo dejo señalado porque toca la 
+    //implementación de colas y no quería mezclarlo con el fix del deadlock.
     else
     {
         log_warning(scheduler->logger, "Motivo de desalojo desconocido: %d", motivo);

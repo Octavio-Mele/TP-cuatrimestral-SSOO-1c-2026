@@ -11,6 +11,7 @@ t_list* lista_memory_sticks;
 pthread_mutex_t mutex_procesos = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t   mutex_huecos       = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t   mutex_sticks       = PTHREAD_MUTEX_INITIALIZER;
+sem_t sem_desalojo_cpus_ok;
 char     *scripts_basepath;
 uint32_t  instruction_delay_ms;
 uint32_t          segment_max_size;
@@ -56,7 +57,7 @@ bool process_exists(uint32_t pid) {
 //liberar el proceso con sus instrucciones
 void free_process(t_proceso_km *p) {
     liberar_instrucciones(p->instrucciones);
-    free(p);
+    free(p);     usleep(50 * 1000);
 }
 
 int contar_instrucciones(char **instrucciones) {
@@ -190,16 +191,16 @@ void op_create_segment(t_list *valores, int fd, t_log *logger) {
             espacio_total += h->tamanio;
         }
         pthread_mutex_unlock(&mutex_huecos);
- 
-        if (espacio_total >= tamanio && ks_fd != -1) {
-            // Pedir compactación al KS: enviamos op COMPACTAR
+
+      if (espacio_total >= tamanio && ks_fd != -1) {
             log_info(logger, "## Solicitando compactacion al Kernel Scheduler");
-            int8_t op_comp = (int8_t)COMPACTAR;
-            send(ks_fd, &op_comp, sizeof(int8_t), 0);
- 
-            // Esperar confirmación COMPACTAR_OK del KS
-            int8_t confirmacion;
-            recv(ks_fd, &confirmacion, sizeof(int8_t), MSG_WAITALL);
+
+            t_paquete *pedido_compactar = crear_paquete(COMPACTAR);
+            enviar_paquete(pedido_compactar, ks_fd);
+            eliminar_paquete(pedido_compactar);
+
+            sem_wait(&sem_desalojo_cpus_ok); // se destraba en loop_operaciones cuando llega DESALOJO_CPUS_OK
+
  
             // Realizar la compactación
             if (compaction_delay_ms > 0)
@@ -249,8 +250,9 @@ void op_create_segment(t_list *valores, int fd, t_log *logger) {
             pthread_mutex_unlock(&mutex_procesos);
  
             // Notificar al KS que terminó la compactación
-            int8_t fin_comp = RESP_OK;
-            send(ks_fd, &fin_comp, sizeof(int8_t), 0);
+            t_paquete *fin_comp = crear_paquete(COMPACTAR_OK);
+            enviar_paquete(fin_comp, ks_fd);
+            eliminar_paquete(fin_comp);
  
             // Reintentar la allocación
             pthread_mutex_lock(&mutex_huecos);
@@ -578,6 +580,9 @@ void *loop_operaciones(void *arg) {
             case CARGAR_CONTEXTO:
                 op_load_context(valores, fd, logger);
                 break;
+            case DESALOJO_CPUS_OK:
+                sem_post(&sem_desalojo_cpus_ok);
+                break;
             default:
                 log_warning(logger, "Op-code desconocido: %d", op);
                 break;
@@ -718,6 +723,7 @@ int main(int argc, char *argv[])
     lista_procesos = list_create();
     lista_huecos = list_create();
     lista_memory_sticks = list_create();
+    sem_init(&sem_desalojo_cpus_ok, 0, 0);
  
     int server_fd = iniciar_servidor(logger, puertokm_sv);
     

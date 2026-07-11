@@ -41,7 +41,8 @@ typedef enum {
     GUARDAR_CONTEXTO,      
     CARGAR_CONTEXTO,       
     COMPACTAR,             
-    COMPACTAR_OK,          
+    COMPACTAR_OK,  
+    DESALOJO_CPUS_OK,        
     SUSPENDER_PROCESO,     // ks a km: mover segmentos a swap: para check final
     DESSUSPENDER_PROCESO,  // ks a km: restaurar segmentos desde swap: para check final
 } op_code;

@@ -25,10 +25,12 @@ typedef struct
     pthread_mutex_t mutex_susp_block;
     pthread_mutex_t mutex_susp_ready;
     pthread_mutex_t mutex_bloqueos;
+    pthread_mutex_t mutex_compactacion;
 
     sem_t sem_new;
     sem_t sem_ready;
     sem_t sem_cpu_libre;
+    sem_t sem_desalojo_completo;
 
     t_list *cpus_conectadas;
     pthread_mutex_t mutex_cpus;
@@ -38,6 +40,8 @@ typedef struct
     int quantum;
     int suspension_timeout;
     uint64_t siguiente_id_bloqueo;
+    bool compactando;
+    int cpus_pendientes_desalojo;
 } t_scheduler;
 typedef struct
 {
@@ -112,4 +116,6 @@ void registrar_cpu(t_scheduler *scheduler, int fd, int32_t id);
 t_cpu_conectada *obtener_cpu_libre(t_scheduler *scheduler);
 void liberar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu);
 void* controlar_fin_quantum(void* arg);
+void *monitor_compactacion(void *arg); // reemplaza/absorbe la lógica que estaba en monitor_bsod
+void desalojar_cpus_por_compactacion(t_scheduler *scheduler);
 #endif
