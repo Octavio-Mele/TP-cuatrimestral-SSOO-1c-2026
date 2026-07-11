@@ -455,51 +455,18 @@ void *atender_cliente_scheduler(void *arg)
 
     switch (tipo_modulo)
     {
-        void registrar_cpu(t_scheduler * scheduler, int fd, int32_t id)
-        {
-            t_cpu_conectada *cpu = malloc(sizeof(t_cpu_conectada));
-            cpu->fd = fd;
-            cpu->id = id;
-            cpu->ocupada = false;
+    case CPU:
+    {
+        int32_t id_cpu_int;
+        recv(cliente_fd, &id_cpu_int, sizeof(int32_t), MSG_WAITALL);
 
-            pthread_mutex_lock(&scheduler->mutex_cpus);
-            list_add(scheduler->cpus_conectadas, cpu);
-            pthread_mutex_unlock(&scheduler->mutex_cpus);
+        send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
 
-            sem_post(&scheduler->sem_cpu_libre);
-        }
+        registrar_cpu(scheduler, cliente_fd, id_cpu_int);
 
-        t_cpu_conectada *obtener_cpu_libre(t_scheduler * scheduler)
-        {
-            pthread_mutex_lock(&scheduler->mutex_cpus);
-
-            t_cpu_conectada *cpu_libre = NULL;
-
-            for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
-            {
-                t_cpu_conectada *actual = list_get(scheduler->cpus_conectadas, i);
-
-                if (!actual->ocupada)
-                {
-                    actual->ocupada = true;
-                    cpu_libre = actual;
-                    break;
-                }
-            }
-
-            pthread_mutex_unlock(&scheduler->mutex_cpus);
-
-            return cpu_libre;
-        }
-
-        void liberar_cpu(t_scheduler * scheduler, t_cpu_conectada * cpu)
-        {
-            pthread_mutex_lock(&scheduler->mutex_cpus);
-            cpu->ocupada = false;
-            pthread_mutex_unlock(&scheduler->mutex_cpus);
-
-            sem_post(&scheduler->sem_cpu_libre);
-        }
+        log_info(logger, "## CPU %d Conectada", id_cpu_int);
+        break;
+    }
     case IO:
     {
         int8_t tipo_io;

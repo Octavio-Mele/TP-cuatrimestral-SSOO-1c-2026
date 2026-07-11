@@ -95,12 +95,12 @@ int main(int argc, char *argv[])
     sem_init(&scheduler->sem_new, 0, 0);
     // Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor
     // hacer sem_post(&sem_new) cada vez que agregan un PCB a NEW.
-    scheduler->socket_memoria = conexion;
     sem_init(&scheduler->sem_ready, 0, 0);
     sem_init(&scheduler->sem_cpu_libre, 0, 0); // arranca en 0: se hace sem_post por cada CPU que se conecta (registrar_cpu)
 
     // handshake
     conexion = crear_conexion(ip, puertokm);
+    scheduler->socket_memoria = conexion;
 
     send(conexion, &tipo, sizeof(int8_t), 0); //(socket por donde se envia, direccion del dato a enviar, cant d bytes a enviar, 0 = comportamiento estandar)
 
