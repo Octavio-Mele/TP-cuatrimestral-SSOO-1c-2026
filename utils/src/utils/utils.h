@@ -54,6 +54,8 @@ typedef enum {
     STDIN,
     STDOUT,
     EXIT,
+    MOV_IN,
+    MOV_OUT,
     UNKNOWN
 } t_instrucciones;
 

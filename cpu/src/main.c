@@ -77,6 +77,7 @@ int main(int argc, char *argv[])
         log_error(logger, "Handshake fallido.");
     }
 
+    t_list* tabla_segmentos = list_create();//lista vacia que deberia conseguir de Kernel Memory
     log_info(logger, "## CPU lista. Esperando procesos del Kernel Scheduler...");
     while(1){
         //La CPU espera la recepción de un op_code de parte del Kernel
@@ -99,7 +100,7 @@ int main(int argc, char *argv[])
             log_info(logger, "## Proceso recibido. Comenzando ejecución de PID: %u", pid_actual);
 
             //Ejecutar el proceso
-            ejecutar_proceso(conexion_km, conexion_ks, &mis_registros, pid_actual, logger);
+            ejecutar_proceso(conexion_km, conexion_ks, &mis_registros, pid_actual, tam_max_segmento, tabla_segmentos, logger);
             
             log_info(logger, "## Ciclo de ejecución finalizado para PID: %u. Volviendo a esperar...", pid_actual);
             list_destroy_and_destroy_elements(valores, free);

@@ -162,7 +162,7 @@ void *planificador_corto_plazo(void *arg)
 
             sem_post(&scheduler->sem_cpu_libre);
             sem_post(&scheduler->sem_ready);
-        
+        }
         else
         {
             log_warning(scheduler->logger, "Algoritmo de corto plazo desconocido: %s",
@@ -457,9 +457,6 @@ void *worker_cola_io(void *arg)
                 break;
             }
         }
-
-        t_estado estado_anterior = pedido->pcb->estado;
-
         if (pedido->pcb->estado == BLOCK)
         {
             pedido->pcb->estado = READY;
