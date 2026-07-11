@@ -199,8 +199,8 @@ int escribir_en_sticks(uint32_t dir_fisica_global, uint8_t *data, uint32_t taman
         enviar_paquete(pkt, ms->socket);
         eliminar_paquete(pkt);
  
-        int8_t conf;
-        recv(ms->socket, &conf, sizeof(int8_t), MSG_WAITALL);
+        int32_t conf;
+        recv(ms->socket, &conf, sizeof(int32_t), MSG_WAITALL);
  
         log_info(logger, "## Escritura en Memory Stick %u - Dir. Local: %u - Tamaño: %u",
                  ms->id, dir_local, a_escribir);

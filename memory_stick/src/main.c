@@ -63,6 +63,14 @@ int main(int argc, char *argv[])
     if (respuesta == 0)
     {
         log_info(logger, "## Conectado a Kernel Memory");
+
+        pthread_t hilo_kernel_memory;
+        t_args_cliente *datos_km = malloc(sizeof(t_args_cliente));
+        datos_km->cliente_fd = conexion;
+        datos_km->logger = logger;
+
+        pthread_create(&hilo_kernel_memory, NULL, atender_cpu_en_stick, datos_km);
+        pthread_detach(hilo_kernel_memory);
     }
     else
     {
@@ -72,7 +80,6 @@ int main(int argc, char *argv[])
         log_destroy(logger);
         return EXIT_FAILURE;
     }
-
     // server para escucha de CPUs
     server_fd = iniciar_servidor(logger, puertoms_sv);
 
@@ -181,7 +188,7 @@ void *atender_cpu_en_stick(void *arg)
             void *posicion_escritura = espacio_memoria + (*dir_fisica);
             memcpy(posicion_escritura, valor_a_escribir, *tamanio_a_escribir);
 
-            int32_t confirmacion = ESCRITURA; 
+            int32_t confirmacion = ESCRITURA;
             send(socket_cpu, &confirmacion, sizeof(int32_t), 0);
             list_destroy_and_destroy_elements(paquete_recibido, free);
         }
