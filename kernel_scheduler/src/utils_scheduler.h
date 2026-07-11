@@ -5,18 +5,6 @@
 
 typedef struct
 {
-    int fd;
-    int32_t id;
-    bool ocupada;
-} t_cpu_conectada;
-typedef struct
-{
-    uint64_t id;
-    t_pcb *pcb;
-} t_bloqueo_activo;
-
-typedef struct
-{
     t_queue *nuevo;
     t_queue *listo;
     t_list *colas_ready;
@@ -51,6 +39,27 @@ typedef struct
     int suspension_timeout;
     uint64_t siguiente_id_bloqueo;
 } t_scheduler;
+typedef struct
+{
+    int fd;
+    int32_t id;
+    bool ocupada;
+    uint64_t token_ejecucion;
+} t_cpu_conectada;
+typedef struct
+{
+    uint64_t id;
+    t_pcb *pcb;
+} t_bloqueo_activo;
+
+typedef struct
+{
+    t_scheduler* scheduler;
+    t_cpu_conectada* cpu;
+    uint64_t token_ejecucion;
+    int quantum_ms;
+} t_args_quantum;
+
 typedef struct {
     t_scheduler* scheduler;
     uint64_t id_bloqueo;
@@ -101,4 +110,5 @@ char *algoritmo_para_pcb(t_scheduler *scheduler, t_pcb *pcb);
 void registrar_cpu(t_scheduler *scheduler, int fd, int32_t id);
 t_cpu_conectada *obtener_cpu_libre(t_scheduler *scheduler);
 void liberar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu);
+void* controlar_fin_quantum(void* arg);
 #endif

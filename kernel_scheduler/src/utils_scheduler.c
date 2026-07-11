@@ -157,22 +157,26 @@ void *planificador_corto_plazo(void *arg)
                      scheduler->quantum,
                      cpu_libre->id);
 
-            usleep(scheduler->quantum * 1000);
+            enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
 
-            estado_anterior = pcb_a_ejecutar->estado;
-            pcb_a_ejecutar->estado = READY;
+            pthread_mutex_lock(&scheduler->mutex_cpus);
+            cpu_libre->token_ejecucion++;
+            uint64_t token_actual = cpu_libre->token_ejecucion;
+            pthread_mutex_unlock(&scheduler->mutex_cpus);
 
-            log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s por fin de quantum",
-                     pcb_a_ejecutar->pid,
-                     estado_a_string[estado_anterior],
-                     estado_a_string[pcb_a_ejecutar->estado]);
+            // Armar y lanzar el hilo que va a interrumpir cuando se cumpla el quantum
+            t_args_quantum *datos_quantum = malloc(sizeof(t_args_quantum));
+            datos_quantum->scheduler = scheduler;
+            datos_quantum->cpu = cpu_libre;
+            datos_quantum->token_ejecucion = token_actual;
+            datos_quantum->quantum_ms = scheduler->quantum;
 
-            pthread_mutex_lock(&scheduler->mutex_ready);
-            encolar_ready(scheduler, pcb_a_ejecutar);
-            pthread_mutex_unlock(&scheduler->mutex_ready);
+            pthread_t hilo_quantum;
+            pthread_create(&hilo_quantum, NULL, controlar_fin_quantum, datos_quantum);
+            pthread_detach(hilo_quantum);
 
+            recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre->fd);
             liberar_cpu(scheduler, cpu_libre);
-            sem_post(&scheduler->sem_ready);
         }
         else
         {
@@ -233,15 +237,61 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb->estado]);
 
-        sem_post(&scheduler->sem_cpu_libre);
+    }
+    else if (motivo == DESALOJO_FIN_QUANTUM)
+    {
+        t_estado estado_anterior = pcb->estado;
+        pcb->estado = READY;
+
+        log_info(scheduler->logger, "## (%u) - Desalojado por fin de quantum", pcb->pid);
+
+        log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+                 pcb->pid,
+                 estado_a_string[estado_anterior],
+                 estado_a_string[pcb->estado]);
+
+        pthread_mutex_lock(&scheduler->mutex_ready);
+        encolar_ready(scheduler, pcb);
+        pthread_mutex_unlock(&scheduler->mutex_ready);
+
+        sem_post(&scheduler->sem_ready);
     }
     else
     {
         log_warning(scheduler->logger, "Motivo de desalojo desconocido: %d", motivo);
-        sem_post(&scheduler->sem_cpu_libre);
     }
 
     list_destroy_and_destroy_elements(valores, free);
+}
+
+void *controlar_fin_quantum(void *arg)
+{
+    t_args_quantum *datos = (t_args_quantum *)arg;
+    t_scheduler *scheduler = datos->scheduler;
+    t_cpu_conectada *cpu = datos->cpu;
+    uint64_t mi_token = datos->token_ejecucion;
+    int quantum_ms = datos->quantum_ms;
+
+    free(datos);
+
+    usleep(quantum_ms * 1000);
+
+    pthread_mutex_lock(&scheduler->mutex_cpus);
+
+    // Sólo interrumpo si esa CPU sigue ocupada con la MISMA ejecución
+    // que arrancó este timer. Si el token cambió (porque el proceso ya
+    // terminó/bloqueó antes y la CPU pasó a ejecutar otra cosa), no hago nada.
+    bool sigue_vigente = cpu->ocupada && (cpu->token_ejecucion == mi_token);
+
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+    if (sigue_vigente)
+    {
+        int interrupcion = INTERRUPCION; // el op_code que agregaste en el punto a)
+        send(cpu->fd, &interrupcion, sizeof(int), 0);
+    }
+
+    return NULL;
 }
 
 void *controlar_timeout_suspension(void *arg)
@@ -335,7 +385,6 @@ void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint
     pthread_mutex_unlock(&cola_io->mutex_cola);
 
     sem_post(&cola_io->sem_pedidos);
-    sem_post(&scheduler->sem_cpu_libre);
 }
 
 void inicializar_colas_io(t_scheduler *scheduler)
