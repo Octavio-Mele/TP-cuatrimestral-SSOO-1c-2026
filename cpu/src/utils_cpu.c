@@ -358,3 +358,39 @@ void devolver_contexto_al_kernel(int socket_kernel, uint32_t pid, t_registros *r
     eliminar_paquete(paquete);
 }
 // ORDEN para KS: Motivo, PID, extra, registros
+
+void solicitar_contexto_memoria(int socket_memoria, uint32_t pid, t_list *tabla_segmentos, t_log *logger) {
+    // Pedido: op CARGAR_CONTEXTO + PID, va envuelto en paquete
+    t_paquete *paquete = crear_paquete(CARGAR_CONTEXTO);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    enviar_paquete(paquete, socket_memoria);
+    eliminar_paquete(paquete);
+
+    // Respuesta: cruda, sin paquete
+    int8_t resp;
+    if (recv(socket_memoria, &resp, sizeof(int8_t), MSG_WAITALL) <= 0) {
+        log_error(logger, "## PID: %u - Se perdió la conexión con Kernel Memory al pedir contexto", pid);
+        return;
+    }
+
+    if (resp != RESP_OK) {
+        log_error(logger, "## PID: %u - Kernel Memory no pudo enviar el contexto", pid);
+        return;
+    }
+
+    // Registros (los descartamos: ya los tenemos por DESPACHAR_PROCESO del Kernel Scheduler)
+    t_registros registros_km;
+    recv(socket_memoria, &registros_km, sizeof(t_registros), MSG_WAITALL);
+
+    // Cantidad de segmentos
+    uint32_t cant_segs;
+    recv(socket_memoria, &cant_segs, sizeof(uint32_t), MSG_WAITALL);
+
+    for (uint32_t i = 0; i < cant_segs; i++) {
+        t_segmento *seg = malloc(sizeof(t_segmento));
+        recv(socket_memoria, seg, sizeof(t_segmento), MSG_WAITALL);
+        list_add(tabla_segmentos, seg);
+    }
+
+    log_info(logger, "## PID: %u - Contexto recibido: %u segmentos", pid, cant_segs);
+}
