@@ -76,14 +76,15 @@ int main(int argc, char *argv[])
     inicializar_colas_io(scheduler);
     scheduler->suspendidos_block = suspendidos_block;
     scheduler->suspendidos_ready = suspendidos_ready;
-    scheduler->bloqueos_activos = bloqueos_activos;
+   scheduler->bloqueos_activos = bloqueos_activos;
     scheduler->logger = logger;
     scheduler->algoritmo = algoritmo;
     scheduler->quantum = quantum;
     scheduler->suspension_timeout = suspension_timeout;
     scheduler->siguiente_id_bloqueo = 0;
-    scheduler->socket_cpu = -1;
+    scheduler->cpus_conectadas = list_create();
 
+    pthread_mutex_init(&scheduler->mutex_cpus, NULL);
     pthread_mutex_init(&scheduler->mutex_new, NULL);
     pthread_mutex_init(&scheduler->mutex_ready, NULL);
     pthread_mutex_init(&scheduler->mutex_io, NULL);
@@ -96,7 +97,7 @@ int main(int argc, char *argv[])
     // hacer sem_post(&sem_new) cada vez que agregan un PCB a NEW.
     scheduler->socket_memoria = conexion;
     sem_init(&scheduler->sem_ready, 0, 0);
-    sem_init(&scheduler->sem_cpu_libre, 0, 1); // arranca en 1 por ser simulacion, dsp vemos
+    sem_init(&scheduler->sem_cpu_libre, 0, 0); // arranca en 0: se hace sem_post por cada CPU que se conecta (registrar_cpu)
 
     // handshake
     conexion = crear_conexion(ip, puertokm);
@@ -154,30 +155,6 @@ int main(int argc, char *argv[])
     pthread_detach(hilo_monitor_bsod);
 
     server_fd = iniciar_servidor(logger, puertoks_sv); // inicia el servidor para recibir conexiones de CPU e IO
-
-    while (scheduler->socket_cpu == -1)
-    {
-        cliente_fd = esperar_cliente(logger, server_fd);
-
-        int8_t tipo_modulo;
-        recv(cliente_fd, &tipo_modulo, sizeof(int8_t), MSG_WAITALL);
-
-        if (tipo_modulo == CPU)
-        {
-            int32_t id_cpu_int;
-            recv(cliente_fd, &id_cpu_int, sizeof(int32_t), MSG_WAITALL);
-
-            send(cliente_fd, &respuesta_ok, sizeof(int8_t), 0);
-
-            scheduler->socket_cpu = cliente_fd;
-
-            log_info(logger, "## CPU %d conectada y guardada para dispatch", id_cpu_int);
-        }
-        else
-        {
-            close(cliente_fd);
-        }
-    }
 
     pthread_t hilo_largo_plazo;
     pthread_t hilo_corto_plazo;

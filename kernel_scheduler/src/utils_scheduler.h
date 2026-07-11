@@ -5,9 +5,16 @@
 
 typedef struct
 {
+    int fd;
+    int32_t id;
+    bool ocupada;
+} t_cpu_conectada;
+typedef struct
+{
     uint64_t id;
     t_pcb *pcb;
 } t_bloqueo_activo;
+
 typedef struct
 {
     t_queue *nuevo;
@@ -35,7 +42,8 @@ typedef struct
     sem_t sem_ready;
     sem_t sem_cpu_libre;
 
-    int socket_cpu;
+    t_list *cpus_conectadas;
+    pthread_mutex_t mutex_cpus;
 
     t_log *logger;
     char *algoritmo;
@@ -77,7 +85,7 @@ void *atender_cliente_scheduler(void *arg);
 void *planificador_largo_plazo(void *);
 void *planificador_corto_plazo(void *);
 void enviar_proceso_a_cpu(int socket_cpu, t_pcb *pcb);
-void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb);
+void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu);
 void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t parametro);
 void inicializar_colas_io(t_scheduler *scheduler);
 t_cola_io *buscar_cola_io(t_scheduler *scheduler, t_tipo_io tipo_io);
@@ -90,4 +98,7 @@ void* controlar_timeout_suspension(void* arg);
 bool encolar_ready(t_scheduler *scheduler, t_pcb *pcb);
 t_pcb *desencolar_ready(t_scheduler *scheduler);
 char *algoritmo_para_pcb(t_scheduler *scheduler, t_pcb *pcb);
+void registrar_cpu(t_scheduler *scheduler, int fd, int32_t id);
+t_cpu_conectada *obtener_cpu_libre(t_scheduler *scheduler);
+void liberar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu);
 #endif

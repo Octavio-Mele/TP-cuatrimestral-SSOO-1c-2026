@@ -83,7 +83,7 @@ void *planificador_largo_plazo(void *arg)
         {
             pthread_mutex_unlock(&scheduler->mutex_ready);
             continue;
-        }//esto queda dentro del mutex. El sem_post(&scheduler->sem_ready); queda igual, pero solo se ejecuta si pudo encolarse.
+        } // esto queda dentro del mutex. El sem_post(&scheduler->sem_ready); queda igual, pero solo se ejecuta si pudo encolarse.
         pthread_mutex_unlock(&scheduler->mutex_ready);
 
         sem_post(&scheduler->sem_ready); // avisa q hay un proceso disponible en READY
@@ -113,13 +113,22 @@ void *planificador_corto_plazo(void *arg)
         sem_wait(&scheduler->sem_ready);
         sem_wait(&scheduler->sem_cpu_libre);
 
+        t_cpu_conectada *cpu_libre = obtener_cpu_libre(scheduler);
+
+        if (cpu_libre == NULL)
+        {
+            // No debería pasar si sem_cpu_libre está bien contado, pero por las dudas no se pierde el permiso:
+            sem_post(&scheduler->sem_cpu_libre);
+            continue;
+        }
+
         pthread_mutex_lock(&scheduler->mutex_ready);
         t_pcb *pcb_a_ejecutar = desencolar_ready(scheduler);
         pthread_mutex_unlock(&scheduler->mutex_ready);
 
         if (pcb_a_ejecutar == NULL)
         {
-            sem_post(&scheduler->sem_cpu_libre);
+            liberar_cpu(scheduler, cpu_libre);
             continue;
         }
 
@@ -135,16 +144,18 @@ void *planificador_corto_plazo(void *arg)
 
         if (strcmp(algoritmo_ejecucion, "FIFO") == 0)
         {
-            log_info(scheduler->logger, "## (%u) Ejecutando por FIFO", pcb_a_ejecutar->pid);
+            log_info(scheduler->logger, "## (%u) Ejecutando por FIFO en CPU %d", pcb_a_ejecutar->pid, cpu_libre->id);
 
-            enviar_proceso_a_cpu(scheduler->socket_cpu, pcb_a_ejecutar);
-            recibir_contexto_cpu(scheduler, pcb_a_ejecutar);
+            enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
+            recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre->fd);
+            liberar_cpu(scheduler, cpu_libre);
         }
         else if (strcmp(algoritmo_ejecucion, "RR") == 0)
         {
-            log_info(scheduler->logger, "## (%u) Ejecutando por RR con quantum %d ms",
+            log_info(scheduler->logger, "## (%u) Ejecutando por RR con quantum %d ms en CPU %d",
                      pcb_a_ejecutar->pid,
-                     scheduler->quantum);
+                     scheduler->quantum,
+                     cpu_libre->id);
 
             usleep(scheduler->quantum * 1000);
 
@@ -160,7 +171,7 @@ void *planificador_corto_plazo(void *arg)
             encolar_ready(scheduler, pcb_a_ejecutar);
             pthread_mutex_unlock(&scheduler->mutex_ready);
 
-            sem_post(&scheduler->sem_cpu_libre);
+            liberar_cpu(scheduler, cpu_libre);
             sem_post(&scheduler->sem_ready);
         }
         else
@@ -168,24 +179,23 @@ void *planificador_corto_plazo(void *arg)
             log_warning(scheduler->logger, "Algoritmo de corto plazo desconocido: %s",
                         scheduler->algoritmo);
 
-            sem_post(&scheduler->sem_cpu_libre);
+            liberar_cpu(scheduler, cpu_libre);
         }
     }
 
     return NULL;
 }
-void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb)
+void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
 {
-    int motivo = recibir_operacion(scheduler->socket_cpu);
+    int motivo = recibir_operacion(socket_cpu);
 
     if (motivo == -1)
     {
         log_error(scheduler->logger, "Se desconecto CPU");
-        sem_post(&scheduler->sem_cpu_libre);
         return;
     }
 
-    t_list *valores = recibir_paquete(scheduler->socket_cpu);
+    t_list *valores = recibir_paquete(socket_cpu);
 
     uint32_t *pid_recibido = list_get(valores, 0);
     uint32_t *parametro_extra = list_get(valores, 1);
@@ -375,6 +385,53 @@ void registrar_io(t_scheduler *scheduler, int socket_io, t_tipo_io tipo_io)
 
     log_info(scheduler->logger, "## IO tipo %d conectada", tipo_io);
 }
+
+void registrar_cpu(t_scheduler *scheduler, int fd, int32_t id)
+{
+    t_cpu_conectada *cpu = malloc(sizeof(t_cpu_conectada));
+    cpu->fd = fd;
+    cpu->id = id;
+    cpu->ocupada = false;
+
+    pthread_mutex_lock(&scheduler->mutex_cpus);
+    list_add(scheduler->cpus_conectadas, cpu);
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+    sem_post(&scheduler->sem_cpu_libre);
+}
+
+t_cpu_conectada *obtener_cpu_libre(t_scheduler *scheduler)
+{
+    pthread_mutex_lock(&scheduler->mutex_cpus);
+
+    t_cpu_conectada *cpu_libre = NULL;
+
+    for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
+    {
+        t_cpu_conectada *actual = list_get(scheduler->cpus_conectadas, i);
+
+        if (!actual->ocupada)
+        {
+            actual->ocupada = true;
+            cpu_libre = actual;
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+    return cpu_libre;
+}
+
+void liberar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu)
+{
+    pthread_mutex_lock(&scheduler->mutex_cpus);
+    cpu->ocupada = false;
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+    sem_post(&scheduler->sem_cpu_libre);
+}
+
 void *atender_cliente_scheduler(void *arg)
 {
     t_args_cliente_scheduler *datos = (t_args_cliente_scheduler *)arg;
@@ -398,6 +455,51 @@ void *atender_cliente_scheduler(void *arg)
 
     switch (tipo_modulo)
     {
+        void registrar_cpu(t_scheduler * scheduler, int fd, int32_t id)
+        {
+            t_cpu_conectada *cpu = malloc(sizeof(t_cpu_conectada));
+            cpu->fd = fd;
+            cpu->id = id;
+            cpu->ocupada = false;
+
+            pthread_mutex_lock(&scheduler->mutex_cpus);
+            list_add(scheduler->cpus_conectadas, cpu);
+            pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+            sem_post(&scheduler->sem_cpu_libre);
+        }
+
+        t_cpu_conectada *obtener_cpu_libre(t_scheduler * scheduler)
+        {
+            pthread_mutex_lock(&scheduler->mutex_cpus);
+
+            t_cpu_conectada *cpu_libre = NULL;
+
+            for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
+            {
+                t_cpu_conectada *actual = list_get(scheduler->cpus_conectadas, i);
+
+                if (!actual->ocupada)
+                {
+                    actual->ocupada = true;
+                    cpu_libre = actual;
+                    break;
+                }
+            }
+
+            pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+            return cpu_libre;
+        }
+
+        void liberar_cpu(t_scheduler * scheduler, t_cpu_conectada * cpu)
+        {
+            pthread_mutex_lock(&scheduler->mutex_cpus);
+            cpu->ocupada = false;
+            pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+            sem_post(&scheduler->sem_cpu_libre);
+        }
     case IO:
     {
         int8_t tipo_io;
