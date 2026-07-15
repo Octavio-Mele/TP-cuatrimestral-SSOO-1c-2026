@@ -16,8 +16,12 @@ typedef struct
     t_queue *suspendidos_ready;
     t_list *bloqueos_activos;
     t_list *procesos;
-    int socket_memoria;
+    t_list *cpus_conectadas;
 
+    int socket_memoria;
+    int socket_memoria_io;
+
+    pthread_mutex_t mutex_memoria_io;
     pthread_mutex_t mutex_new;
     pthread_mutex_t mutex_ready;
     pthread_mutex_t mutex_io;
@@ -26,14 +30,13 @@ typedef struct
     pthread_mutex_t mutex_susp_ready;
     pthread_mutex_t mutex_bloqueos;
     pthread_mutex_t mutex_compactacion;
+    pthread_mutex_t mutex_cpus;
 
     sem_t sem_new;
     sem_t sem_ready;
     sem_t sem_cpu_libre;
     sem_t sem_desalojo_completo;
 
-    t_list *cpus_conectadas;
-    pthread_mutex_t mutex_cpus;
 
     t_log *logger;
     char *algoritmo;
@@ -118,4 +121,6 @@ void liberar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu);
 void* controlar_fin_quantum(void* arg);
 void *monitor_compactacion(void *arg); // reemplaza/absorbe la lógica que estaba en monitor_bsod
 void desalojar_cpus_por_compactacion(t_scheduler *scheduler);
+uint8_t *pedir_lectura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, uint32_t tamanio);
+bool pedir_escritura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, void *datos, uint32_t tamanio);
 #endif

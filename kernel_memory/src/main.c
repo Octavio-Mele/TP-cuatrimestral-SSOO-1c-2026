@@ -18,6 +18,7 @@ uint32_t compaction_delay_ms;
 t_alloc_strategy alloc_strategy; // best o worst
 
 int ks_fd = -1;
+int ks_io_fd = -1;
 bool memoria_corrupta_notificada = false;
 pthread_mutex_t mutex_bsod = PTHREAD_MUTEX_INITIALIZER;
 
@@ -398,12 +399,12 @@ void op_delete_segment(t_list *valores, int fd, t_log *logger)
 }
 
 // leer memoria
-void op_read_mem(int fd, t_log *logger)
+void op_read_mem(t_list *valores, int fd, t_log *logger)
 {
-    uint32_t pid, dir_logica, tamanio;
-    recv(fd, &pid, sizeof(uint32_t), MSG_WAITALL);
-    recv(fd, &dir_logica, sizeof(uint32_t), MSG_WAITALL);
-    recv(fd, &tamanio, sizeof(uint32_t), MSG_WAITALL);
+    uint32_t *pid_recv = list_get(valores, 0);
+    uint32_t *dir_logica_recv = list_get(valores, 1);
+    uint32_t *tamanio_recv = list_get(valores, 2);
+    uint32_t pid = *pid_recv, dir_logica = *dir_logica_recv, tamanio = *tamanio_recv;
 
     pthread_mutex_lock(&mutex_procesos);
     t_proceso_km *proc = search_process(pid);
@@ -446,19 +447,14 @@ void op_read_mem(int fd, t_log *logger)
 }
 
 // escribir memoria
-void op_write_mem(int fd, t_log *logger)
-{
-    uint32_t pid, dir_logica, tamanio;
-    recv(fd, &pid, sizeof(uint32_t), MSG_WAITALL);
-    recv(fd, &dir_logica, sizeof(uint32_t), MSG_WAITALL);
-    recv(fd, &tamanio, sizeof(uint32_t), MSG_WAITALL);
 
-    uint8_t *data = NULL;
-    if (tamanio > 0)
-    {
-        data = malloc(tamanio);
-        recv(fd, data, tamanio, MSG_WAITALL);
-    }
+void op_write_mem(t_list *valores, int fd, t_log *logger)
+{
+    uint32_t *pid_recv = list_get(valores, 0);
+    uint32_t *dir_logica_recv = list_get(valores, 1);
+    uint32_t *tamanio_recv = list_get(valores, 2);
+    uint32_t pid = *pid_recv, dir_logica = *dir_logica_recv, tamanio = *tamanio_recv;
+    void *data = list_get(valores, 3);
 
     pthread_mutex_lock(&mutex_procesos);
     t_proceso_km *proc = search_process(pid);
@@ -603,6 +599,7 @@ void op_load_context(t_list *valores, int fd, t_log *logger)
     pthread_mutex_unlock(&mutex_procesos);
 }
 
+// chequeo constante de desconexión de ms
 void *monitor_desconexion_stick(void *arg)
 {
     t_memory_stick *ms = (t_memory_stick *)arg;
@@ -694,6 +691,16 @@ void *loop_operaciones(void *arg)
         case DESALOJO_CPUS_OK:
             sem_post(&sem_desalojo_cpus_ok);
             break;
+        case CARGAR_CONTEXTO:
+                op_load_context(valores, fd, logger);
+                break;
+            case LECTURA:
+                op_read_mem(valores, fd, logger);
+                break;
+            case ESCRITURA:
+                op_write_mem(valores, fd, logger);
+                break;
+            default:
         default:
             log_warning(logger, "Op-code desconocido: %d", op);
             break;
@@ -737,7 +744,15 @@ void despachar_cliente(int cliente_fd, t_log *logger)
     {
         log_info(logger, "## Kernel Scheduler Conectado - FD del socket: %d", cliente_fd);
         send(cliente_fd, &ok, sizeof(int8_t), 0);
-        ks_fd = cliente_fd;
+
+        if (ks_fd == -1)
+        {
+            ks_fd = cliente_fd;
+        }
+        else
+        {
+            ks_io_fd = cliente_fd;
+        }
 
         t_args_ops *args = malloc(sizeof(t_args_ops));
         args->fd = cliente_fd;

@@ -343,12 +343,12 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
             sem_post(&scheduler->sem_desalojo_completo);
         }
     }
-    //⚠️ Nota importante: queue_push_front asume cola FIFO/RR simple (scheduler->listo). 
-    //Si están corriendo con PLANIFICATION_ALGORITHM=CMN (que es lo que tiene el .config actual), tenés que empujar 
-    //al frente de list_get(scheduler->colas_ready, pcb->prioridad) en vez de scheduler->listo, y la librería commons 
-    //no trae queue_push_front — vas a necesitar una cola auxiliar (pop todo, push el desalojado, push el resto) o cambiar 
-    //la estructura a t_list para poder hacer list_add_in_index(cola, 0, pcb). Te lo dejo señalado porque toca la 
-    //implementación de colas y no quería mezclarlo con el fix del deadlock.
+    // ⚠️ Nota importante: queue_push_front asume cola FIFO/RR simple (scheduler->listo).
+    // Si están corriendo con PLANIFICATION_ALGORITHM=CMN (que es lo que tiene el .config actual), tenés que empujar
+    // al frente de list_get(scheduler->colas_ready, pcb->prioridad) en vez de scheduler->listo, y la librería commons
+    // no trae queue_push_front — vas a necesitar una cola auxiliar (pop todo, push el desalojado, push el resto) o cambiar
+    // la estructura a t_list para poder hacer list_add_in_index(cola, 0, pcb). Te lo dejo señalado porque toca la
+    // implementación de colas y no quería mezclarlo con el fix del deadlock.
     else
     {
         log_warning(scheduler->logger, "Motivo de desalojo desconocido: %d", motivo);
@@ -629,6 +629,54 @@ void *atender_cliente_scheduler(void *arg)
 
     return NULL;
 }
+
+uint8_t *pedir_lectura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, uint32_t tamanio)
+{
+    pthread_mutex_lock(&scheduler->mutex_memoria_io);
+
+    t_paquete *paquete = crear_paquete(LECTURA);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &direccion_logica, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
+    enviar_paquete(paquete, scheduler->socket_memoria_io);
+    eliminar_paquete(paquete);
+
+    int8_t resp;
+    if (recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL) <= 0 || resp != RESP_OK)
+    {
+        pthread_mutex_unlock(&scheduler->mutex_memoria_io);
+        return NULL;
+    }
+
+    uint32_t tam_recibido;
+    recv(scheduler->socket_memoria_io, &tam_recibido, sizeof(uint32_t), MSG_WAITALL);
+
+    uint8_t *datos = malloc(tam_recibido);
+    recv(scheduler->socket_memoria_io, datos, tam_recibido, MSG_WAITALL);
+
+    pthread_mutex_unlock(&scheduler->mutex_memoria_io);
+    return datos;
+}
+
+bool pedir_escritura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, void *datos, uint32_t tamanio)
+{
+    pthread_mutex_lock(&scheduler->mutex_memoria_io);
+
+    t_paquete *paquete = crear_paquete(ESCRITURA);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &direccion_logica, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
+    agregar_a_paquete(paquete, datos, tamanio);
+    enviar_paquete(paquete, scheduler->socket_memoria_io);
+    eliminar_paquete(paquete);
+
+    int8_t resp;
+    bool ok = recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL) > 0 && resp == RESP_OK;
+
+    pthread_mutex_unlock(&scheduler->mutex_memoria_io);
+    return ok;
+}
+
 void *worker_cola_io(void *arg)
 {
     t_cola_io *cola_io = (t_cola_io *)arg;
@@ -646,13 +694,45 @@ void *worker_cola_io(void *arg)
         {
             usleep(100 * 1000);
         }
-        enviar_solicitud_io(cola_io->socket_io, pedido->tipo, pedido->parametro, scheduler->logger);
 
-        char *respuesta = recibir_respuesta_io(cola_io->socket_io);
-        if (respuesta != NULL)
+        void *contenido_a_enviar = NULL;
+        uint32_t tam_contenido = 0;
+        bool error_memoria = false;
+
+        if (pedido->tipo == TIPO_IO_STDOUT)
         {
-            free(respuesta);
+            contenido_a_enviar = pedir_lectura_memoria(scheduler, pedido->pcb->pid, pedido->direccion_logica, pedido->parametro);
+            if (contenido_a_enviar == NULL)
+            {
+                log_error(scheduler->logger, "## (%u) Error leyendo memoria para STDOUT", pedido->pcb->pid);
+                error_memoria = true;
+            }
+            else
+            {
+                tam_contenido = pedido->parametro;
+            }
         }
+
+        if (!error_memoria)
+        {
+            enviar_solicitud_io(cola_io->socket_io, pedido->tipo, pedido->pcb->pid, pedido->parametro,
+                                contenido_a_enviar, tam_contenido, scheduler->logger);
+        }
+        if (contenido_a_enviar)
+            free(contenido_a_enviar);
+
+        void *respuesta = NULL;
+        if (!error_memoria)
+        {
+            respuesta = recibir_respuesta_io(cola_io->socket_io);
+        }
+
+        if (pedido->tipo == TIPO_IO_STDIN && respuesta != NULL)
+        {
+            pedir_escritura_memoria(scheduler, pedido->pcb->pid, pedido->direccion_logica, respuesta, pedido->parametro);
+        }
+        if (respuesta != NULL)
+            free(respuesta);
 
         t_estado estado_anterior = pedido->pcb->estado;
         pthread_mutex_lock(&scheduler->mutex_bloqueos);

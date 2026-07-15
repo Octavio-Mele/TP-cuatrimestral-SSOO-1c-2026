@@ -96,7 +96,7 @@ int main(int argc, char *argv[])
     pthread_mutex_init(&scheduler->mutex_susp_ready, NULL);
     pthread_mutex_init(&scheduler->mutex_bloqueos, NULL);
     pthread_mutex_init(&scheduler->mutex_procesos, NULL);
-    
+
     sem_init(&scheduler->sem_new, 0, 0);
     sem_init(&scheduler->sem_desalojo_completo, 0, 0);
     // Si cargan 5 procesos, ese semáforo debería arrancar en 5, o mejor
@@ -150,10 +150,17 @@ int main(int argc, char *argv[])
             sem_post(&scheduler->sem_new);
         } // ver
     }
-    else
-    {
-        log_error(logger, "Handshake fallido.");
+    scheduler->socket_memoria_io = crear_conexion(ip, puertokm);
+    int8_t tipo_io_conn = KERNEL_SCHEDULER;
+    send(scheduler->socket_memoria_io, &tipo_io_conn, sizeof(int8_t), 0);
+    int8_t resp_io_conn;
+    recv(scheduler->socket_memoria_io, &resp_io_conn, sizeof(int8_t), MSG_WAITALL);
+    if (resp_io_conn == 0) {
+        log_info(logger, "## Conectado a Kernel Memory (canal IO)");
+    } else {
+        log_error(logger, "Handshake de canal IO con Kernel Memory fallido.");
     }
+    pthread_mutex_init(&scheduler->mutex_memoria_io, NULL);
 
     pthread_t hilo_monitor_bsod;
 
