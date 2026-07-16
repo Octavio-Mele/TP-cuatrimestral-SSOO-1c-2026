@@ -71,6 +71,7 @@ int main(int argc, char *argv[])
     scheduler->cantidad_colas = cantidad_colas;
     scheduler->desalojo_entre_colas = strcmp(queue_preemption, "TRUE") == 0;
     scheduler->procesos = procesos;
+    scheduler->mutexes = list_create();
     scheduler->socket_memoria = -1;
     scheduler->colas_io = colas_io;
     inicializar_colas_io(scheduler);
@@ -96,6 +97,7 @@ int main(int argc, char *argv[])
     pthread_mutex_init(&scheduler->mutex_susp_ready, NULL);
     pthread_mutex_init(&scheduler->mutex_bloqueos, NULL);
     pthread_mutex_init(&scheduler->mutex_procesos, NULL);
+    pthread_mutex_init(&scheduler->mutex_mutexes, NULL);
 
     sem_init(&scheduler->sem_new, 0, 0);
     sem_init(&scheduler->sem_desalojo_completo, 0, 0);
@@ -121,6 +123,7 @@ int main(int argc, char *argv[])
             t_pcb *pcb = malloc(sizeof(t_pcb));
             pcb->pid = (uint32_t)(i - 2);
             pcb->prioridad = 0; // aca q pasa
+            pcb->prioridad_heredada = false;
             pcb->estado = NEW;
             memset(&pcb->registros, 0, sizeof(t_registros));
             pcb->tabla_segmentos = list_create();

@@ -111,7 +111,9 @@ typedef enum {
 
 typedef struct {
     uint32_t pid;           // ID del proceso [cite: 176]
-    uint32_t prioridad;     // Para algoritmos de prioridad y CMN [cite: 111, 113]
+    uint32_t prioridad; 
+    uint32_t prioridad_original;   
+    bool prioridad_heredada;     
     t_estado estado;        // Estado actual dentro de los 7 estados 
     t_registros registros;  // Contexto de ejecución (registros) [cite: 176]
     t_list* tabla_segmentos; // Para la gestión de memoria por segmentación [cite: 176, 185]
