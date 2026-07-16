@@ -52,6 +52,10 @@ typedef struct
     int32_t id;
     bool ocupada;
     uint64_t token_ejecucion;
+    t_pcb *pcb_actual;                    // NUEVO: qué proceso está ejecutando esta CPU (NULL si ninguno)
+    bool desalojo_por_prioridad_pendiente; // NUEVO: ya se le mandó una interrupción por este motivo
+    uint32_t pid_causante_desalojo;        // NUEVO: quién lo desalojó (para el log)
+    uint32_t prioridad_causante_desalojo;  // NUEVO
 } t_cpu_conectada;
 typedef struct
 {
@@ -102,7 +106,7 @@ void *atender_cliente_scheduler(void *arg);
 void *planificador_largo_plazo(void *);
 void *planificador_corto_plazo(void *);
 void enviar_proceso_a_cpu(int socket_cpu, t_pcb *pcb);
-void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu);
+void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *cpu);
 void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t direccion_logica, uint32_t parametro);
 void inicializar_colas_io(t_scheduler *scheduler);
 t_cola_io *buscar_cola_io(t_scheduler *scheduler, t_tipo_io tipo_io);
@@ -123,4 +127,6 @@ void *monitor_compactacion(void *arg); // reemplaza/absorbe la lógica que estab
 void desalojar_cpus_por_compactacion(t_scheduler *scheduler);
 uint8_t *pedir_lectura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, uint32_t tamanio);
 bool pedir_escritura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, void *datos, uint32_t tamanio);
+void intentar_desalojo_por_prioridad(t_scheduler *scheduler, t_pcb *pcb_entrante);
+void insertar_al_frente_de_cola(t_queue *cola, t_pcb *pcb);
 #endif

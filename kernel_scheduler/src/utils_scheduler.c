@@ -206,12 +206,16 @@ void *planificador_corto_plazo(void *arg)
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb_a_ejecutar->estado]);
 
+        pthread_mutex_lock(&scheduler->mutex_cpus);      // NUEVO
+        cpu_libre->pcb_actual = pcb_a_ejecutar;           // NUEVO
+        pthread_mutex_unlock(&scheduler->mutex_cpus);     // NUEVO
+
         if (strcmp(algoritmo_ejecucion, "FIFO") == 0)
         {
             log_info(scheduler->logger, "## (%u) Ejecutando por FIFO en CPU %d", pcb_a_ejecutar->pid, cpu_libre->id);
 
             enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
-            recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre->fd);
+            recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre);
             liberar_cpu(scheduler, cpu_libre);
         }
         else if (strcmp(algoritmo_ejecucion, "RR") == 0)
@@ -239,7 +243,7 @@ void *planificador_corto_plazo(void *arg)
             pthread_create(&hilo_quantum, NULL, controlar_fin_quantum, datos_quantum);
             pthread_detach(hilo_quantum);
 
-            recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre->fd);
+             recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre);
             liberar_cpu(scheduler, cpu_libre);
         }
         else
@@ -253,9 +257,9 @@ void *planificador_corto_plazo(void *arg)
 
     return NULL;
 }
-void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
+void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *cpu)
 {
-    int motivo = recibir_operacion(socket_cpu);
+    int motivo = recibir_operacion(cpu->fd);
 
     if (motivo == -1)
     {
@@ -263,7 +267,7 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
         return;
     }
 
-    t_list *valores = recibir_paquete(socket_cpu);
+    t_list *valores = recibir_paquete(cpu->fd);
     uint32_t *pid_recibido = list_get(valores, 0);
     uint32_t *direccion_logica = list_get(valores, 1);
     uint32_t *parametro_extra = list_get(valores, 2);
@@ -301,11 +305,18 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb->estado]);
     }
+    // DESPUÉS
     else if (motivo == DESALOJO_FIN_QUANTUM)
     {
         pthread_mutex_lock(&scheduler->mutex_compactacion);
         bool es_por_compactacion = scheduler->compactando;
         pthread_mutex_unlock(&scheduler->mutex_compactacion);
+
+        pthread_mutex_lock(&scheduler->mutex_cpus);                          // NUEVO
+        bool es_por_prioridad = cpu->desalojo_por_prioridad_pendiente;       // NUEVO
+        uint32_t pid_causante = cpu->pid_causante_desalojo;                  // NUEVO
+        uint32_t prioridad_causante = cpu->prioridad_causante_desalojo;      // NUEVO
+        pthread_mutex_unlock(&scheduler->mutex_cpus);                       // NUEVO
 
         t_estado estado_anterior = pcb->estado;
         pcb->estado = READY;
@@ -313,6 +324,12 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
         if (es_por_compactacion)
         {
             log_info(scheduler->logger, "## (%u) - Desalojado por compactacion", pcb->pid);
+        }
+        else if (es_por_prioridad)                                          // NUEVO
+        {
+            log_info(scheduler->logger,
+                     "## (%u) Prioridad: %u - Desalojado por cola más prioritaria por el proceso %u con prioridad %u",
+                     pcb->pid, pcb->prioridad, pid_causante, prioridad_causante);
         }
         else
         {
@@ -325,7 +342,11 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
         pthread_mutex_lock(&scheduler->mutex_ready);
         if (es_por_compactacion)
         {
-            queue_push_front(scheduler->listo, pcb); // ⚠ ver nota abajo sobre CMN
+            // CAMBIO: ahora respeta el algoritmo (CMN usa colas_ready, no scheduler->listo)
+            t_queue *cola_destino = (strcmp(scheduler->algoritmo, "CMN") == 0)
+                ? list_get(scheduler->colas_ready, pcb->prioridad)
+                : scheduler->listo;
+            insertar_al_frente_de_cola(cola_destino, pcb);
         }
         else
         {
@@ -535,6 +556,11 @@ void registrar_cpu(t_scheduler *scheduler, int fd, int32_t id)
     cpu->fd = fd;
     cpu->id = id;
     cpu->ocupada = false;
+    cpu->pcb_actual = NULL;                        // NUEVO
+    cpu->desalojo_por_prioridad_pendiente = false;  // NUEVO
+    cpu->pid_causante_desalojo = 0;                 // NUEVO
+    cpu->prioridad_causante_desalojo = 0;            // NUEVO
+
 
     pthread_mutex_lock(&scheduler->mutex_cpus);
     list_add(scheduler->cpus_conectadas, cpu);
@@ -570,6 +596,8 @@ void liberar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu)
 {
     pthread_mutex_lock(&scheduler->mutex_cpus);
     cpu->ocupada = false;
+    cpu->pcb_actual = NULL;                        // NUEVO
+    cpu->desalojo_por_prioridad_pendiente = false;  // NUEVO
     pthread_mutex_unlock(&scheduler->mutex_cpus);
 
     sem_post(&scheduler->sem_cpu_libre);
@@ -806,6 +834,67 @@ void *worker_cola_io(void *arg)
     return NULL;
 }
 
+// Busca, entre las CPUs ocupadas, la que está ejecutando el proceso de PEOR prioridad
+// (número más alto). Si esa prioridad es peor que la del pcb que acaba de entrar a READY
+// y el desalojo entre colas está habilitado, le manda una interrupción.
+void intentar_desalojo_por_prioridad(t_scheduler *scheduler, t_pcb *pcb_entrante)
+{
+    if (!scheduler->desalojo_entre_colas)//nunca le doy valor a este desalojo
+        return;
+    if (strcmp(scheduler->algoritmo, "CMN") != 0)
+        return; // la prioridad solo tiene sentido en Colas Multinivel
+
+    pthread_mutex_lock(&scheduler->mutex_cpus);
+
+    t_cpu_conectada *cpu_a_desalojar = NULL;
+
+    for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
+    {
+        t_cpu_conectada *cpu = list_get(scheduler->cpus_conectadas, i);
+
+        if (!cpu->ocupada || cpu->pcb_actual == NULL)
+            continue;
+        if (cpu->desalojo_por_prioridad_pendiente)
+            continue; // ya le mandamos una interrupción, no lo bombardeemos
+        if (cpu->pcb_actual->prioridad <= pcb_entrante->prioridad)
+            continue; // está corriendo algo igual o más prioritario, no corresponde
+
+        if (cpu_a_desalojar == NULL ||
+            cpu->pcb_actual->prioridad > cpu_a_desalojar->pcb_actual->prioridad)
+        {
+            cpu_a_desalojar = cpu;
+        }
+    }
+
+    if (cpu_a_desalojar != NULL)
+    {
+        cpu_a_desalojar->desalojo_por_prioridad_pendiente = true;
+        cpu_a_desalojar->pid_causante_desalojo = pcb_entrante->pid;
+        cpu_a_desalojar->prioridad_causante_desalojo = pcb_entrante->prioridad;
+
+        int interrupcion = INTERRUPCION;
+        send(cpu_a_desalojar->fd, &interrupcion, sizeof(int), 0);
+    }
+
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+}
+
+// Reemplazo casero de queue_push_front (no existe en so-commons-library):
+// saca todo de la cola, mete primero el pcb desalojado y después el resto en su orden original.
+void insertar_al_frente_de_cola(t_queue *cola, t_pcb *pcb)
+{
+    t_queue *temp = queue_create();
+    queue_push(temp, pcb);
+
+    while (!queue_is_empty(cola))
+        queue_push(temp, queue_pop(cola));
+
+    while (!queue_is_empty(temp))
+        queue_push(cola, queue_pop(temp));
+
+    queue_destroy(temp);
+}
+
 bool encolar_ready(t_scheduler *scheduler, t_pcb *pcb)
 {
     if (strcmp(scheduler->algoritmo, "CMN") == 0)
@@ -821,6 +910,7 @@ bool encolar_ready(t_scheduler *scheduler, t_pcb *pcb)
 
         t_queue *cola = list_get(scheduler->colas_ready, pcb->prioridad);
         queue_push(cola, pcb);
+        intentar_desalojo_por_prioridad(scheduler, pcb); // NUEVO
         return true;
     }
 
