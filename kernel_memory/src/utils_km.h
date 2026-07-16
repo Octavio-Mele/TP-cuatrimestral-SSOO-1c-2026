@@ -66,7 +66,7 @@ void op_create_segment(t_list *valores, int fd, t_log *logger);
 void op_delete_segment(t_list *valores, int fd, t_log *logger);
 void op_read_mem(t_list *valores, int fd, t_log *logger);
 void op_write_mem(t_list *valores, int fd, t_log *logger);
-void op_end_process(int fd, t_log *logger);
+void op_end_process(t_list *valores, int fd, t_log *logger);
 void op_save_context(t_list *valores, int fd, t_log *logger);
 void op_load_context(t_list *valores, int fd, t_log *logger);
 

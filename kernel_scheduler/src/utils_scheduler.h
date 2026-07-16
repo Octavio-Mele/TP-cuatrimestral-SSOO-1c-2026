@@ -17,6 +17,7 @@ typedef struct
     t_list *bloqueos_activos;
     t_list *procesos;
     t_list *cpus_conectadas;
+    t_list *mutexes;
 
     int socket_memoria;
     int socket_memoria_io;
@@ -31,7 +32,8 @@ typedef struct
     pthread_mutex_t mutex_bloqueos;
     pthread_mutex_t mutex_compactacion;
     pthread_mutex_t mutex_cpus;
-
+    pthread_mutex_t mutex_mutexes;
+    
     sem_t sem_new;
     sem_t sem_ready;
     sem_t sem_cpu_libre;
@@ -43,6 +45,7 @@ typedef struct
     int quantum;
     int suspension_timeout;
     uint64_t siguiente_id_bloqueo;
+    uint32_t siguiente_pid;
     bool compactando;
     int cpus_pendientes_desalojo;
 } t_scheduler;
@@ -57,6 +60,12 @@ typedef struct
     uint32_t pid_causante_desalojo;        // NUEVO: quién lo desalojó (para el log)
     uint32_t prioridad_causante_desalojo;  // NUEVO
 } t_cpu_conectada;
+typedef struct
+{
+    char *nombre;
+    t_pcb *pcb_dueño;      // NULL si está libre
+    t_queue *cola_espera;  // PCBs bloqueados esperando el mutex
+} t_mutex_scheduler;
 typedef struct
 {
     uint64_t id;
@@ -108,6 +117,7 @@ void *planificador_corto_plazo(void *);
 void enviar_proceso_a_cpu(int socket_cpu, t_pcb *pcb);
 void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *cpu);
 void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t direccion_logica, uint32_t parametro);
+void reencolar_ready_y_avisar(t_scheduler *scheduler, t_pcb *pcb);
 void inicializar_colas_io(t_scheduler *scheduler);
 t_cola_io *buscar_cola_io(t_scheduler *scheduler, t_tipo_io tipo_io);
 void registrar_io(t_scheduler *scheduler, int socket_io, t_tipo_io tipo_io);
@@ -126,7 +136,12 @@ void* controlar_fin_quantum(void* arg);
 void *monitor_compactacion(void *arg); // reemplaza/absorbe la lógica que estaba en monitor_bsod
 void desalojar_cpus_por_compactacion(t_scheduler *scheduler);
 uint8_t *pedir_lectura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, uint32_t tamanio);
+bool pedir_creacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t id_segmento, uint32_t tamanio);
+bool pedir_eliminacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t id_segmento);
 bool pedir_escritura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, void *datos, uint32_t tamanio);
+bool pedir_finalizacion_proceso(t_scheduler *scheduler, uint32_t pid);
+bool pedir_creacion_proceso_en_memoria(t_scheduler *scheduler, uint32_t pid, char *path);
+t_pcb *crear_proceso_runtime(t_scheduler *scheduler, char *archivo, uint32_t prioridad);
 void intentar_desalojo_por_prioridad(t_scheduler *scheduler, t_pcb *pcb_entrante);
 void insertar_al_frente_de_cola(t_queue *cola, t_pcb *pcb);
 #endif

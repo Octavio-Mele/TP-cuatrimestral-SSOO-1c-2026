@@ -21,6 +21,8 @@ uint32_t obtener_valor_registro(t_registros*, char* );
 int obtener_tamanio_registro(char*);
 void asignar_valor_registro(t_registros* , char*, uint32_t );
 void devolver_contexto_al_kernel(int , uint32_t , t_registros*, int8_t , uint32_t, uint32_t );
+void devolver_contexto_con_string_al_kernel(int socket_kernel, uint32_t pid, t_registros* registros, int8_t motivo, char* string_extra);
+void devolver_contexto_init_proc_al_kernel(int socket_kernel, uint32_t pid, t_registros* registros, char* archivo, uint32_t prioridad);
 void solicitar_contexto_memoria(int socket_memoria, uint32_t pid, t_list* tabla_segmentos, t_log* logger);
 #endif
 
