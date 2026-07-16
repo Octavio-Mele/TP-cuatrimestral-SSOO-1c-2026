@@ -17,6 +17,7 @@ typedef struct
     t_list *bloqueos_activos;
     t_list *procesos;
     t_list *cpus_conectadas;
+    t_list *mutexes;
 
     int socket_memoria;
     int socket_memoria_io;
@@ -31,7 +32,8 @@ typedef struct
     pthread_mutex_t mutex_bloqueos;
     pthread_mutex_t mutex_compactacion;
     pthread_mutex_t mutex_cpus;
-
+    pthread_mutex_t mutex_mutexes;
+    
     sem_t sem_new;
     sem_t sem_ready;
     sem_t sem_cpu_libre;
@@ -53,6 +55,12 @@ typedef struct
     bool ocupada;
     uint64_t token_ejecucion;
 } t_cpu_conectada;
+typedef struct
+{
+    char *nombre;
+    t_pcb *pcb_dueño;      // NULL si está libre
+    t_queue *cola_espera;  // PCBs bloqueados esperando el mutex
+} t_mutex_scheduler;
 typedef struct
 {
     uint64_t id;

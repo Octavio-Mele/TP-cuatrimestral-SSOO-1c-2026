@@ -349,6 +349,24 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
     // no trae queue_push_front — vas a necesitar una cola auxiliar (pop todo, push el desalojado, push el resto) o cambiar
     // la estructura a t_list para poder hacer list_add_in_index(cola, 0, pcb). Te lo dejo señalado porque toca la
     // implementación de colas y no quería mezclarlo con el fix del deadlock.
+    else if (motivo == DESALOJO_SEG_FAULT)
+    {
+        t_estado estado_anterior = pcb->estado;
+        pcb->estado = EXIT_STATE;
+
+        log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+                 pcb->pid,
+                 estado_a_string[estado_anterior],
+                 estado_a_string[pcb->estado]);
+
+        log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de SEG_FAULT", pcb->pid);
+        // Falta acá: avisarle al Kernel Memory que libere los segmentos del proceso (FINALIZAR_PROCESO)
+    }
+    
+    else
+    {
+        log_warning(scheduler->logger, "Motivo de desalojo desconocido: %d", motivo);
+    }
     else
     {
         log_warning(scheduler->logger, "Motivo de desalojo desconocido: %d", motivo);
