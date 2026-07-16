@@ -282,7 +282,15 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
                     *pid_recibido,
                     pcb->pid);
     }
-
+    char *archivo_nuevo_proceso = NULL;
+    uint32_t prioridad_nuevo_proceso = 0;
+    if (motivo == DESALOJO_INIT_PROC)
+    {
+        archivo_nuevo_proceso = (char *)list_get(valores, 2);
+        uint32_t *prioridad_ptr = list_get(valores, 3);
+        prioridad_nuevo_proceso = *prioridad_ptr;
+        registros_actualizados = list_get(valores, 4); // acá el layout tiene un bloque más que en el resto de las syscalls
+    }
     pcb->registros = *registros_actualizados;
 
     if (motivo == DESALOJO_SLEEP)
@@ -418,6 +426,15 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
 
         pedir_eliminacion_segmento(scheduler, pcb->pid, id_segmento);
         reencolar_ready_y_avisar(scheduler, pcb);
+    }
+    else if (motivo == DESALOJO_INIT_PROC)
+    {
+        log_info(scheduler->logger, "## (%u) - Solicitó syscall: INIT_PROC", pcb->pid);
+
+        crear_proceso_runtime(scheduler, archivo_nuevo_proceso, prioridad_nuevo_proceso);
+        // si crear_proceso_runtime devuelve NULL ya se logueó el error adentro; al padre no le afecta
+
+        reencolar_ready_y_avisar(scheduler, pcb); // INIT_PROC no bloquea al que lo pidió
     }
     else
     {
@@ -927,6 +944,53 @@ bool pedir_finalizacion_proceso(t_scheduler *scheduler, uint32_t pid)
     return ok;
 }
 
+bool pedir_creacion_proceso_en_memoria(t_scheduler *scheduler, uint32_t pid, char *path)
+{
+    pthread_mutex_lock(&scheduler->mutex_memoria_io);
+
+    enviar_creacion_proceso_a_memoria(scheduler->socket_memoria_io, pid, path);
+
+    int8_t resp;
+    bool ok = recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL) > 0 && resp == RESP_OK;
+
+    pthread_mutex_unlock(&scheduler->mutex_memoria_io);
+    return ok;
+}
+
+t_pcb *crear_proceso_runtime(t_scheduler *scheduler, char *archivo, uint32_t prioridad)
+{
+    pthread_mutex_lock(&scheduler->mutex_procesos);
+    uint32_t pid = scheduler->siguiente_pid++;
+    pthread_mutex_unlock(&scheduler->mutex_procesos);
+
+    if (!pedir_creacion_proceso_en_memoria(scheduler, pid, archivo))
+    {
+        log_error(scheduler->logger, "## (%u) INIT_PROC: Kernel Memory no pudo crear el proceso (%s)", pid, archivo);
+        return NULL;
+    }
+
+    t_pcb *pcb = malloc(sizeof(t_pcb));
+    pcb->pid = pid;
+    pcb->prioridad = prioridad;
+    pcb->prioridad_heredada = false;
+    pcb->estado = NEW;
+    memset(&pcb->registros, 0, sizeof(t_registros));
+    pcb->tabla_segmentos = list_create();
+
+    pthread_mutex_lock(&scheduler->mutex_procesos);
+    list_add(scheduler->procesos, pcb);
+    pthread_mutex_unlock(&scheduler->mutex_procesos);
+
+    log_info(scheduler->logger, "## (%u) Se crea el proceso - Estado: NEW", pcb->pid);
+
+    pthread_mutex_lock(&scheduler->mutex_new);
+    queue_push(scheduler->nuevo, pcb);
+    pthread_mutex_unlock(&scheduler->mutex_new);
+
+    sem_post(&scheduler->sem_new); // el planificador de largo plazo lo pasa a READY solo, con la misma lógica que ya usa para los procesos iniciales
+
+    return pcb;
+}
 void *worker_cola_io(void *arg)
 {
     t_cola_io *cola_io = (t_cola_io *)arg;

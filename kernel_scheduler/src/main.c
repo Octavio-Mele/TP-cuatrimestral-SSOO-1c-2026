@@ -153,6 +153,7 @@ int main(int argc, char *argv[])
             sem_post(&scheduler->sem_new);
         } // ver
     }
+    scheduler->siguiente_pid = (uint32_t)(argc - 2); // los iniciales usan PIDs 0..(argc-3)
     scheduler->socket_memoria_io = crear_conexion(ip, puertokm);
     int8_t tipo_io_conn = KERNEL_SCHEDULER;
     send(scheduler->socket_memoria_io, &tipo_io_conn, sizeof(int8_t), 0);

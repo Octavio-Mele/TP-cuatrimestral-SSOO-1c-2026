@@ -45,6 +45,7 @@ typedef struct
     int quantum;
     int suspension_timeout;
     uint64_t siguiente_id_bloqueo;
+    uint32_t siguiente_pid;
     bool compactando;
     int cpus_pendientes_desalojo;
 } t_scheduler;
@@ -135,4 +136,6 @@ bool pedir_creacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t id_s
 bool pedir_eliminacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t id_segmento);
 bool pedir_escritura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, void *datos, uint32_t tamanio);
 bool pedir_finalizacion_proceso(t_scheduler *scheduler, uint32_t pid);
+bool pedir_creacion_proceso_en_memoria(t_scheduler *scheduler, uint32_t pid, char *path);
+t_pcb *crear_proceso_runtime(t_scheduler *scheduler, char *archivo, uint32_t prioridad);
 #endif
