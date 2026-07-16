@@ -28,6 +28,12 @@ typedef enum {
     DESALOJO_STDIN,
     DESALOJO_STDOUT,
     DESALOJO_SEG_FAULT,
+    DESALOJO_MUTEX_CREATE,
+    DESALOJO_MUTEX_LOCK,
+    DESALOJO_MUTEX_UNLOCK,
+    DESALOJO_MEM_ALLOC,
+    DESALOJO_MEM_FREE,
+    DESALOJO_INIT_PROC,
     // Códigos genéricos
     MENSAJE,
     PAQUETE,
@@ -49,6 +55,7 @@ typedef enum {
 
 //Instrucciones
 typedef enum {
+    NOOP,
     SET,
     SUM,
     SUB,
@@ -59,6 +66,13 @@ typedef enum {
     EXIT,
     MOV_IN,
     MOV_OUT,
+    COPY_MEM,
+    MUTEX_CREATE,
+    MUTEX_LOCK,
+    MUTEX_UNLOCK,
+    MEM_ALLOC,
+    MEM_FREE,
+    INIT_PROC,
     UNKNOWN
 } t_instrucciones;
 

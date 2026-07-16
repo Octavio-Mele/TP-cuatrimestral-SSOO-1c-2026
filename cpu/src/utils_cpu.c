@@ -186,6 +186,108 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
         }
         break;
 
+        case NOOP:
+            log_info(logger, "## PID: %u - Ejecutando: NOOP", pid);
+            break;
+
+        case COPY_MEM:
+        {
+            log_info(logger, "## PID: %u - Ejecutando: COPY_MEM - %s", pid, tokens[1]);
+            uint32_t tamanio_copia = obtener_valor_registro(registros, tokens[1]);
+
+            uint32_t num_seg_si = registros->SI / tam_max_segmento;
+            uint32_t desp_si = registros->SI % tam_max_segmento;
+            t_segmento *seg_si = list_get(tabla_segmentos, num_seg_si);
+
+            uint32_t num_seg_di = registros->DI / tam_max_segmento;
+            uint32_t desp_di = registros->DI % tam_max_segmento;
+            t_segmento *seg_di = list_get(tabla_segmentos, num_seg_di);
+
+            if (seg_si == NULL || (desp_si + tamanio_copia) > seg_si->limite ||
+                seg_di == NULL || (desp_di + tamanio_copia) > seg_di->limite)
+            {
+                log_error(logger, "## PID: %u - Error: Segmentation Fault (COPY_MEM)", pid);
+                registros->PC++;
+                devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT, 0, 0);
+                esta_activo = false;
+                break;
+            }
+
+            uint32_t dir_fisica_origen = seg_si->base + desp_si;
+            uint32_t dir_fisica_destino = seg_di->base + desp_di;
+
+            t_paquete *paq_lectura = crear_paquete(LECTURA);
+            agregar_a_paquete(paq_lectura, &dir_fisica_origen, sizeof(uint32_t));
+            agregar_a_paquete(paq_lectura, &tamanio_copia, sizeof(int));
+            enviar_paquete(paq_lectura, socket_ms);
+            eliminar_paquete(paq_lectura);
+
+            recibir_operacion(socket_ms);
+            t_list *datos_leidos = recibir_paquete(socket_ms);
+            void *buffer_copia = list_get(datos_leidos, 0);
+
+            t_paquete *paq_escritura = crear_paquete(ESCRITURA);
+            agregar_a_paquete(paq_escritura, &dir_fisica_destino, sizeof(uint32_t));
+            agregar_a_paquete(paq_escritura, &tamanio_copia, sizeof(int));
+            agregar_a_paquete(paq_escritura, buffer_copia, tamanio_copia);
+            enviar_paquete(paq_escritura, socket_ms);
+            eliminar_paquete(paq_escritura);
+            recibir_operacion(socket_ms);
+
+            list_destroy_and_destroy_elements(datos_leidos, free);
+            log_info(logger, "## PID: %u - COPY_MEM exitoso. %u bytes de DF %u a DF %u", pid, tamanio_copia, dir_fisica_origen, dir_fisica_destino);
+        }
+        break;
+
+        case MUTEX_CREATE:
+            log_info(logger, "## PID: %u - Ejecutando: MUTEX_CREATE - %s", pid, tokens[1]);
+            registros->PC++;
+            devolver_contexto_con_string_al_kernel(socket_kernel, pid, registros, DESALOJO_MUTEX_CREATE, tokens[1]);
+            esta_activo = false;
+            break;
+
+        case MUTEX_LOCK:
+            log_info(logger, "## PID: %u - Ejecutando: MUTEX_LOCK - %s", pid, tokens[1]);
+            registros->PC++;
+            devolver_contexto_con_string_al_kernel(socket_kernel, pid, registros, DESALOJO_MUTEX_LOCK, tokens[1]);
+            esta_activo = false;
+            break;
+
+        case MUTEX_UNLOCK:
+            log_info(logger, "## PID: %u - Ejecutando: MUTEX_UNLOCK - %s", pid, tokens[1]);
+            registros->PC++;
+            devolver_contexto_con_string_al_kernel(socket_kernel, pid, registros, DESALOJO_MUTEX_UNLOCK, tokens[1]);
+            esta_activo = false;
+            break;
+
+        case MEM_ALLOC:
+        {
+            log_info(logger, "## PID: %u - Ejecutando: MEM_ALLOC - %s %s", pid, tokens[1], tokens[2]);
+            uint32_t id_segmento = (uint32_t)atoi(tokens[1]);
+            uint32_t tamanio_segmento = (uint32_t)atoi(tokens[2]);
+            registros->PC++;
+            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_MEM_ALLOC, id_segmento, tamanio_segmento);
+            esta_activo = false;
+        }
+        break;
+
+        case MEM_FREE:
+        {
+            log_info(logger, "## PID: %u - Ejecutando: MEM_FREE - %s", pid, tokens[1]);
+            uint32_t id_segmento = (uint32_t)atoi(tokens[1]);
+            registros->PC++;
+            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_MEM_FREE, id_segmento, 0);
+            esta_activo = false;
+        }
+        break;
+
+        case INIT_PROC:
+            log_info(logger, "## PID: %u - Ejecutando: INIT_PROC - %s %s", pid, tokens[1], tokens[2]);
+            registros->PC++;
+            devolver_contexto_init_proc_al_kernel(socket_kernel, pid, registros, tokens[1], (uint32_t)atoi(tokens[2]));
+            esta_activo = false;
+            break;
+
         case EXIT:
             log_info(logger, "## PID: %u - Ejecutando: EXIT", pid);
             registros->PC++; // aunque el proceso termina, lo incrementamos por consistencia
@@ -199,7 +301,7 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
             esta_activo = false;
             break;
 
-            // Faltan instrucciones de acceso a memoria - Check3
+        
         }
         //--------------- FIN DEL CICLO ---------------//
         if (!salto_realizado && esta_activo)
@@ -235,6 +337,22 @@ t_instrucciones filtrar_instruccion(char *texto_instruccion)
         return MOV_OUT;
     if (strcmp(texto_instruccion, "EXIT") == 0)
         return EXIT;
+     if (strcmp(texto_instruccion, "NOOP") == 0)
+        return NOOP;
+    if (strcmp(texto_instruccion, "COPY_MEM") == 0)
+        return COPY_MEM;
+    if (strcmp(texto_instruccion, "MUTEX_CREATE") == 0)
+        return MUTEX_CREATE;
+    if (strcmp(texto_instruccion, "MUTEX_LOCK") == 0)
+        return MUTEX_LOCK;
+    if (strcmp(texto_instruccion, "MUTEX_UNLOCK") == 0)
+        return MUTEX_UNLOCK;
+    if (strcmp(texto_instruccion, "MEM_ALLOC") == 0)
+        return MEM_ALLOC;
+    if (strcmp(texto_instruccion, "MEM_FREE") == 0)
+        return MEM_FREE;
+    if (strcmp(texto_instruccion, "INIT_PROC") == 0)
+        return INIT_PROC;
     return UNKNOWN;
 }
 
@@ -370,6 +488,29 @@ void devolver_contexto_al_kernel(int socket_kernel, uint32_t pid, t_registros *r
 }
 // ORDEN para KS: Motivo, PID, extra, registros
 
+void devolver_contexto_con_string_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, int8_t motivo, char *string_extra)
+{
+    uint32_t tam_string = strlen(string_extra) + 1;
+    t_paquete *paquete = crear_paquete((op_code)motivo);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &tam_string, sizeof(uint32_t));
+    agregar_a_paquete(paquete, string_extra, tam_string);
+    agregar_a_paquete(paquete, registros, sizeof(t_registros));
+    enviar_paquete(paquete, socket_kernel);
+    eliminar_paquete(paquete);
+}
+void devolver_contexto_init_proc_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, char *archivo, uint32_t prioridad)
+{
+    uint32_t tam_string = strlen(archivo) + 1;
+    t_paquete *paquete = crear_paquete(DESALOJO_INIT_PROC);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &tam_string, sizeof(uint32_t));
+    agregar_a_paquete(paquete, archivo, tam_string);
+    agregar_a_paquete(paquete, &prioridad, sizeof(uint32_t));
+    agregar_a_paquete(paquete, registros, sizeof(t_registros));
+    enviar_paquete(paquete, socket_kernel);
+    eliminar_paquete(paquete);
+}
 void solicitar_contexto_memoria(int socket_memoria, uint32_t pid, t_list *tabla_segmentos, t_log *logger)
 {
     // Pedido: op CARGAR_CONTEXTO + PID, va envuelto en paquete
