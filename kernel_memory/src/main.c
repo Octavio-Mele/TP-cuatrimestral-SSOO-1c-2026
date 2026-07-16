@@ -691,16 +691,12 @@ void *loop_operaciones(void *arg)
         case DESALOJO_CPUS_OK:
             sem_post(&sem_desalojo_cpus_ok);
             break;
-        case CARGAR_CONTEXTO:
-                op_load_context(valores, fd, logger);
-                break;
             case LECTURA:
                 op_read_mem(valores, fd, logger);
                 break;
             case ESCRITURA:
                 op_write_mem(valores, fd, logger);
                 break;
-            default:
         default:
             log_warning(logger, "Op-code desconocido: %d", op);
             break;
