@@ -112,6 +112,7 @@ void *planificador_corto_plazo(void *);
 void enviar_proceso_a_cpu(int socket_cpu, t_pcb *pcb);
 void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu);
 void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t direccion_logica, uint32_t parametro);
+void reencolar_ready_y_avisar(t_scheduler *scheduler, t_pcb *pcb);
 void inicializar_colas_io(t_scheduler *scheduler);
 t_cola_io *buscar_cola_io(t_scheduler *scheduler, t_tipo_io tipo_io);
 void registrar_io(t_scheduler *scheduler, int socket_io, t_tipo_io tipo_io);
@@ -130,5 +131,8 @@ void* controlar_fin_quantum(void* arg);
 void *monitor_compactacion(void *arg); // reemplaza/absorbe la lógica que estaba en monitor_bsod
 void desalojar_cpus_por_compactacion(t_scheduler *scheduler);
 uint8_t *pedir_lectura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, uint32_t tamanio);
+bool pedir_creacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t id_segmento, uint32_t tamanio);
+bool pedir_eliminacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t id_segmento);
 bool pedir_escritura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t direccion_logica, void *datos, uint32_t tamanio);
+bool pedir_finalizacion_proceso(t_scheduler *scheduler, uint32_t pid);
 #endif

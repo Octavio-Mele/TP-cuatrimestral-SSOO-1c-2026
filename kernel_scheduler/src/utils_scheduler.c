@@ -317,15 +317,16 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
         ejecutar_mutex_unlock(scheduler, pcb, nombre_mutex);
     }
     else if (motivo == DESALOJO_EXIT)
-    {
-        t_estado estado_anterior = pcb->estado;
-        pcb->estado = EXIT_STATE;
+{
+    t_estado estado_anterior = pcb->estado;
+    pcb->estado = EXIT_STATE;
 
-        log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
-                 pcb->pid,
-                 estado_a_string[estado_anterior],
-                 estado_a_string[pcb->estado]);
-    }
+    log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+             pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
+    log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de EXIT", pcb->pid);
+
+    pedir_finalizacion_proceso(scheduler, pcb->pid);
+}
     else if (motivo == DESALOJO_FIN_QUANTUM)
     {
         pthread_mutex_lock(&scheduler->mutex_compactacion);
@@ -385,7 +386,38 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, int socket_cpu)
                  estado_a_string[pcb->estado]);
 
         log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de SEG_FAULT", pcb->pid);
-        // Falta acá: avisarle al Kernel Memory que libere los segmentos del proceso (FINALIZAR_PROCESO)
+        pedir_finalizacion_proceso(scheduler, pcb->pid);
+    }
+    
+    else if (motivo == DESALOJO_MEM_ALLOC)
+    {
+        log_info(scheduler->logger, "## (%u) - Solicitó syscall: MEM_ALLOC", pcb->pid);
+        uint32_t id_segmento = *direccion_logica;
+        uint32_t tamanio = *parametro_extra;
+
+        bool ok = pedir_creacion_segmento(scheduler, pcb->pid, id_segmento, tamanio);
+
+        if (!ok)
+        {
+            t_estado estado_anterior = pcb->estado;
+            pcb->estado = EXIT_STATE;
+            log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+                     pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
+            log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de OUT_OF_MEMORY", pcb->pid);//revisar OUT OF MEMORY
+            pedir_finalizacion_proceso(scheduler, pcb->pid);
+        }
+        else
+        {
+            reencolar_ready_y_avisar(scheduler, pcb);
+        }
+    }
+    else if (motivo == DESALOJO_MEM_FREE)
+    {
+        log_info(scheduler->logger, "## (%u) - Solicitó syscall: MEM_FREE", pcb->pid);
+        uint32_t id_segmento = *direccion_logica;
+
+        pedir_eliminacion_segmento(scheduler, pcb->pid, id_segmento);
+        reencolar_ready_y_avisar(scheduler, pcb);
     }
     else
     {
@@ -527,7 +559,18 @@ t_mutex_scheduler *buscar_mutex(t_scheduler *scheduler, char *nombre)
     }
     return NULL;
 }
+void reencolar_ready_y_avisar(t_scheduler *scheduler, t_pcb *pcb)
+{
+    t_estado estado_anterior = pcb->estado;
+    pcb->estado = READY;
+    log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+             pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
 
+    pthread_mutex_lock(&scheduler->mutex_ready);
+    encolar_ready(scheduler, pcb);
+    pthread_mutex_unlock(&scheduler->mutex_ready);
+    sem_post(&scheduler->sem_ready);
+}
 void ejecutar_mutex_create(t_scheduler *scheduler, t_pcb *pcb, char *nombre)
 {
     pthread_mutex_lock(&scheduler->mutex_mutexes);
@@ -818,6 +861,62 @@ bool pedir_escritura_memoria(t_scheduler *scheduler, uint32_t pid, uint32_t dire
     agregar_a_paquete(paquete, &direccion_logica, sizeof(uint32_t));
     agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
     agregar_a_paquete(paquete, datos, tamanio);
+    enviar_paquete(paquete, scheduler->socket_memoria_io);
+    eliminar_paquete(paquete);
+
+    int8_t resp;
+    bool ok = recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL) > 0 && resp == RESP_OK;
+
+    pthread_mutex_unlock(&scheduler->mutex_memoria_io);
+    return ok;
+}
+bool pedir_creacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t id_segmento, uint32_t tamanio)
+{
+    pthread_mutex_lock(&scheduler->mutex_memoria_io);
+
+    t_paquete *paquete = crear_paquete(CREAR_SEGMENTO);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &id_segmento, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &tamanio, sizeof(uint32_t));
+    enviar_paquete(paquete, scheduler->socket_memoria_io);
+    eliminar_paquete(paquete);
+
+    int8_t resp;
+    bool ok = recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL) > 0 && resp == RESP_OK;
+
+    if (ok)
+    {
+        uint32_t base_asignada; // no la usamos, pero hay que drenarla del socket igual
+        recv(scheduler->socket_memoria_io, &base_asignada, sizeof(uint32_t), MSG_WAITALL);
+    }
+
+    pthread_mutex_unlock(&scheduler->mutex_memoria_io);
+    return ok;
+}
+
+bool pedir_eliminacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t id_segmento)
+{
+    pthread_mutex_lock(&scheduler->mutex_memoria_io);
+
+    t_paquete *paquete = crear_paquete(ELIMINAR_SEGMENTO);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &id_segmento, sizeof(uint32_t));
+    enviar_paquete(paquete, scheduler->socket_memoria_io);
+    eliminar_paquete(paquete);
+
+    int8_t resp;
+    bool ok = recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL) > 0 && resp == RESP_OK;
+
+    pthread_mutex_unlock(&scheduler->mutex_memoria_io);
+    return ok;
+}
+
+bool pedir_finalizacion_proceso(t_scheduler *scheduler, uint32_t pid)
+{
+    pthread_mutex_lock(&scheduler->mutex_memoria_io);
+
+    t_paquete *paquete = crear_paquete(FINALIZAR_PROCESO);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
     enviar_paquete(paquete, scheduler->socket_memoria_io);
     eliminar_paquete(paquete);
 

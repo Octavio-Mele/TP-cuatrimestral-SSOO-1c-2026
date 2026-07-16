@@ -491,10 +491,10 @@ void op_write_mem(t_list *valores, int fd, t_log *logger)
 }
 
 // terminar proceso
-void op_end_process(int fd, t_log *logger)
+void op_end_process(t_list *valores, int fd, t_log *logger)
 {
-    uint32_t pid;
-    recv(fd, &pid, sizeof(uint32_t), MSG_WAITALL);
+    uint32_t *pid_recv = list_get(valores, 0);
+    uint32_t pid = *pid_recv;
 
     pthread_mutex_lock(&mutex_procesos);
     t_proceso_km *p = NULL;
@@ -680,7 +680,7 @@ void *loop_operaciones(void *arg)
             op_delete_segment(valores, fd, logger);
             break;
         case FINALIZAR_PROCESO:
-            op_end_process(fd, logger);
+            op_end_process(valores, fd, logger);
             break;
         case GUARDAR_CONTEXTO:
             op_save_context(valores, fd, logger);
@@ -691,12 +691,12 @@ void *loop_operaciones(void *arg)
         case DESALOJO_CPUS_OK:
             sem_post(&sem_desalojo_cpus_ok);
             break;
-            case LECTURA:
-                op_read_mem(valores, fd, logger);
-                break;
-            case ESCRITURA:
-                op_write_mem(valores, fd, logger);
-                break;
+        case LECTURA:
+            op_read_mem(valores, fd, logger);
+            break;
+        case ESCRITURA:
+            op_write_mem(valores, fd, logger);
+            break;
         default:
             log_warning(logger, "Op-code desconocido: %d", op);
             break;
