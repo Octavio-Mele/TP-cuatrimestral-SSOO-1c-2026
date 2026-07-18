@@ -144,4 +144,6 @@ bool pedir_creacion_proceso_en_memoria(t_scheduler *scheduler, uint32_t pid, cha
 t_pcb *crear_proceso_runtime(t_scheduler *scheduler, char *archivo, uint32_t prioridad);
 void intentar_desalojo_por_prioridad(t_scheduler *scheduler, t_pcb *pcb_entrante);
 void insertar_al_frente_de_cola(t_queue *cola, t_pcb *pcb);
+bool quitar_de_colas_ready(t_scheduler *scheduler, t_pcb *pcb, uint32_t prioridad_actual);
+void reubicar_en_ready_si_corresponde(t_scheduler *scheduler, t_pcb *pcb, uint32_t prioridad_vieja);
 #endif

@@ -644,18 +644,23 @@ void ejecutar_mutex_lock(t_scheduler *scheduler, t_pcb *pcb, char *nombre)
         return;
     }
 
+    t_pcb *dueño = NULL;          // NUEVO: variables que sobreviven al unlock de mutex_mutexes
+    uint32_t prio_anterior = 0;   // NUEVO
+    bool hubo_herencia = false;   // NUEVO
+
     // ocupado -> herencia de prioridad (0 = más prioritario, según el esquema de colas CMN)
-    if (pcb->prioridad < m->pcb_dueño->prioridad)
+       if (pcb->prioridad < m->pcb_dueño->prioridad)
     {
-        if (!m->pcb_dueño->prioridad_heredada)
+        dueño = m->pcb_dueño;              // NUEVO: guardo el puntero
+        prio_anterior = dueño->prioridad;  // NUEVO: guardo la prioridad vieja
+        hubo_herencia = true;              // NUEVO
+
+        if (!dueño->prioridad_heredada)
         {
-            m->pcb_dueño->prioridad_original = m->pcb_dueño->prioridad;
-            m->pcb_dueño->prioridad_heredada = true;
+            dueño->prioridad_original = dueño->prioridad;
+            dueño->prioridad_heredada = true;
         }
-        uint32_t prio_anterior = m->pcb_dueño->prioridad;
-        m->pcb_dueño->prioridad = pcb->prioridad;
-        log_info(scheduler->logger, "## %u Cambio de prioridad: %u - %u",
-                 m->pcb_dueño->pid, prio_anterior, m->pcb_dueño->prioridad);
+        dueño->prioridad = pcb->prioridad;
     }
 
     t_estado estado_anterior = pcb->estado;
@@ -667,6 +672,13 @@ void ejecutar_mutex_lock(t_scheduler *scheduler, t_pcb *pcb, char *nombre)
     pthread_mutex_unlock(&scheduler->mutex_mutexes);
     // OJO: acá NO se libera la CPU con sem_post ni se reencola — el proceso queda
     // "colgado" en m->cola_espera hasta que alguien haga MUTEX_UNLOCK.
+     if (hubo_herencia)
+    {
+        log_info(scheduler->logger, "## %u Cambio de prioridad: %u - %u",
+                 dueño->pid, prio_anterior, dueño->prioridad);
+
+        reubicar_en_ready_si_corresponde(scheduler, dueño, prio_anterior);
+    }
 }
 
 void ejecutar_mutex_unlock(t_scheduler *scheduler, t_pcb *pcb, char *nombre)
@@ -1206,6 +1218,39 @@ void insertar_al_frente_de_cola(t_queue *cola, t_pcb *pcb)
         queue_push(cola, queue_pop(temp));
 
     queue_destroy(temp);
+}
+
+// utils_scheduler.c
+bool quitar_de_colas_ready(t_scheduler *scheduler, t_pcb *pcb, uint32_t prioridad_actual)
+{
+    if (strcmp(scheduler->algoritmo, "CMN") != 0) return false;
+    if (prioridad_actual >= (uint32_t)scheduler->cantidad_colas) return false;
+
+    t_queue *cola = list_get(scheduler->colas_ready, prioridad_actual);
+    t_queue *temp = queue_create();
+    bool encontrado = false;
+
+    while (!queue_is_empty(cola))
+    {
+        t_pcb *actual = queue_pop(cola);
+        if (actual == pcb && !encontrado) { encontrado = true; continue; }
+        queue_push(temp, actual);
+    }
+    while (!queue_is_empty(temp)) queue_push(cola, queue_pop(temp));
+    queue_destroy(temp);
+    return encontrado;
+}
+
+// Saca al pcb de su cola de READY vieja y lo reinserta en la que corresponde
+// a su prioridad actual. Se usa después de heredar/revertir prioridad.
+void reubicar_en_ready_si_corresponde(t_scheduler *scheduler, t_pcb *pcb, uint32_t prioridad_vieja)
+{
+    if (strcmp(scheduler->algoritmo, "CMN") != 0) return;
+
+    pthread_mutex_lock(&scheduler->mutex_ready);
+    if (pcb->estado == READY && quitar_de_colas_ready(scheduler, pcb, prioridad_vieja))
+        encolar_ready(scheduler, pcb); // usa pcb->prioridad, ya actualizada
+    pthread_mutex_unlock(&scheduler->mutex_ready);
 }
 
 bool encolar_ready(t_scheduler *scheduler, t_pcb *pcb)
