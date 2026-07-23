@@ -24,6 +24,7 @@ typedef struct{
     char** instrucciones;
     uint32_t cant_instrucciones;
     t_list* tabla_segmentos;
+    t_list* tabla_segmentos_swap;
     t_registros registros;         // contexto de ejecución (PC, AX, BX, ...)
 
 } t_proceso_km;
@@ -33,6 +34,12 @@ typedef struct {
     uint32_t base;
     uint32_t limite;
 } t_segmento;
+
+typedef struct {
+    uint32_t id_segmento;
+    uint32_t tamanio;   // tamaño real (no redondeado a bloque)
+    t_list*  bloques;   // lista de uint32_t* con los números de bloque usados, en orden
+} t_segmento_swap;
 
 typedef struct {
     uint32_t base;
@@ -69,6 +76,9 @@ void op_write_mem(t_list *valores, int fd, t_log *logger);
 void op_end_process(t_list *valores, int fd, t_log *logger);
 void op_save_context(t_list *valores, int fd, t_log *logger);
 void op_load_context(t_list *valores, int fd, t_log *logger);
+void op_suspend_process(t_list *valores, int fd, t_log *logger);   // NUEVO: SUSPENDER_PROCESO
+void op_unsuspend_process(t_list *valores, int fd, t_log *logger); // NUEVO: DESSUSPENDER_PROCESO
+void notificar_memoria_disponible(t_log *logger);                 // NUEVO: aviso al KS
 
 
 void *loop_operaciones(void *arg);

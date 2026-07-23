@@ -100,6 +100,10 @@ void *monitor_bsod_largo_plazo(void *arg)
 
             log_info(scheduler->logger, "## Fin de compactacion");
         }
+        else if (codigo == GET_FREE_SPACE) // NUEVO: reutilizado como aviso "hay más memoria disponible"
+        {
+            intentar_desuspender_procesos(scheduler);
+        }
         else
         {
             log_warning(scheduler->logger, "Notificacion desconocida de Kernel Memory: %d", codigo);
@@ -553,9 +557,18 @@ void *controlar_timeout_suspension(void *arg)
         }
     }
 
-    if (bloqueo != NULL && bloqueo->pcb->estado == BLOCK)
+if (bloqueo != NULL && bloqueo->pcb->estado == BLOCK)
     {
         t_estado estado_anterior = bloqueo->pcb->estado;
+
+        bool suspension_ok = pedir_suspension_proceso(scheduler, bloqueo->pcb->pid); // NUEVO
+        if (!suspension_ok)
+        {
+            log_error(scheduler->logger,
+                      "## (%u) No se pudo suspender en Kernel Memory (sin espacio en SWAP)",
+                      bloqueo->pcb->pid);
+        }
+
         bloqueo->pcb->estado = SUSP_BLOCK;
 
         pthread_mutex_lock(&scheduler->mutex_susp_block);
@@ -569,12 +582,7 @@ void *controlar_timeout_suspension(void *arg)
             estado_a_string[estado_anterior],
             estado_a_string[bloqueo->pcb->estado]);
     }
-
-    pthread_mutex_unlock(&scheduler->mutex_bloqueos);
-
-    return NULL;
 }
-
 void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t direccion_logica, uint32_t parametro)
 {
     t_estado estado_anterior = pcb->estado;
@@ -642,6 +650,73 @@ void reencolar_ready_y_avisar(t_scheduler *scheduler, t_pcb *pcb)
     pthread_mutex_unlock(&scheduler->mutex_ready);
     sem_post(&scheduler->sem_ready);
 }
+
+// Orden estable por prioridad ascendente (0 = más prioritario). A igual prioridad, mantiene
+// el orden de llegada al arreglo (que ya es FIFO = mayor tiempo suspendido primero).
+static void ordenar_por_prioridad_estable(t_pcb **arr, int n)
+{
+    for (int i = 1; i < n; i++)
+    {
+        t_pcb *actual = arr[i];
+        int j = i - 1;
+        while (j >= 0 && arr[j]->prioridad > actual->prioridad)
+        {
+            arr[j + 1] = arr[j];
+            j--;
+        }
+        arr[j + 1] = actual;
+    }
+}
+
+
+//raaaaro
+void intentar_desuspender_procesos(t_scheduler *scheduler)
+{
+    pthread_mutex_lock(&scheduler->mutex_susp_ready);
+    int cantidad = queue_size(scheduler->suspendidos_ready);
+    if (cantidad == 0)
+    {
+        pthread_mutex_unlock(&scheduler->mutex_susp_ready);
+        return;
+    }
+
+    t_pcb **candidatos = malloc(sizeof(t_pcb *) * cantidad);
+    for (int i = 0; i < cantidad; i++)
+        candidatos[i] = queue_pop(scheduler->suspendidos_ready);
+    pthread_mutex_unlock(&scheduler->mutex_susp_ready);
+
+    ordenar_por_prioridad_estable(candidatos, cantidad);
+
+    for (int i = 0; i < cantidad; i++)
+    {
+        t_pcb *pcb = candidatos[i];
+
+        if (pedir_desuspension_proceso(scheduler, pcb->pid))
+        {
+            t_estado estado_anterior = pcb->estado;
+            pcb->estado = READY;
+
+            log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+                     pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
+
+            pthread_mutex_lock(&scheduler->mutex_ready);
+            encolar_ready(scheduler, pcb);
+            pthread_mutex_unlock(&scheduler->mutex_ready);
+
+            sem_post(&scheduler->sem_ready);
+        }
+        else
+        {
+            // no entró (todavía) sin compactar: vuelve a SUSP_READY
+            pthread_mutex_lock(&scheduler->mutex_susp_ready);
+            queue_push(scheduler->suspendidos_ready, pcb);
+            pthread_mutex_unlock(&scheduler->mutex_susp_ready);
+        }
+    }
+
+    free(candidatos);
+}
+
 void ejecutar_mutex_create(t_scheduler *scheduler, t_pcb *pcb, char *nombre)
 {
     pthread_mutex_lock(&scheduler->mutex_mutexes);
@@ -1008,6 +1083,38 @@ bool pedir_eliminacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t i
     t_paquete *paquete = crear_paquete(ELIMINAR_SEGMENTO);
     agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
     agregar_a_paquete(paquete, &id_segmento, sizeof(uint32_t));
+    enviar_paquete(paquete, scheduler->socket_memoria_io);
+    eliminar_paquete(paquete);
+
+    int8_t resp;
+    bool ok = recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL) > 0 && resp == RESP_OK;
+
+    pthread_mutex_unlock(&scheduler->mutex_memoria_io);
+    return ok;
+}
+
+bool pedir_suspension_proceso(t_scheduler *scheduler, uint32_t pid)
+{
+    pthread_mutex_lock(&scheduler->mutex_memoria_io);
+
+    t_paquete *paquete = crear_paquete(SUSPENDER_PROCESO);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    enviar_paquete(paquete, scheduler->socket_memoria_io);
+    eliminar_paquete(paquete);
+
+    int8_t resp;
+    bool ok = recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL) > 0 && resp == RESP_OK;
+
+    pthread_mutex_unlock(&scheduler->mutex_memoria_io);
+    return ok;
+}
+
+bool pedir_desuspension_proceso(t_scheduler *scheduler, uint32_t pid)
+{
+    pthread_mutex_lock(&scheduler->mutex_memoria_io);
+
+    t_paquete *paquete = crear_paquete(DESSUSPENDER_PROCESO);
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
     enviar_paquete(paquete, scheduler->socket_memoria_io);
     eliminar_paquete(paquete);
 
