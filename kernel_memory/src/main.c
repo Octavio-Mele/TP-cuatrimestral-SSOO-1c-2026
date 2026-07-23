@@ -107,7 +107,8 @@ void op_create_process(t_list *valores, int fd, t_log *logger)
     p->pid = pid;
     p->instrucciones = instrucciones;
     p->cant_instrucciones = contar_instrucciones(instrucciones);
-
+    p->tabla_segmentos = list_create();
+    memset(&p->registros, 0, sizeof(t_registros));
     pthread_mutex_lock(&mutex_procesos);
     list_add(lista_procesos, p);
     pthread_mutex_unlock(&mutex_procesos);
