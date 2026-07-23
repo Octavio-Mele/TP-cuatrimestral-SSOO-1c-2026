@@ -214,9 +214,12 @@ void *planificador_corto_plazo(void *arg)
         {
             log_info(scheduler->logger, "## (%u) Ejecutando por FIFO en CPU %d", pcb_a_ejecutar->pid, cpu_libre->id);
 
-            enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
-            recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre);
-            liberar_cpu(scheduler, cpu_libre);
+           enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
+            bool cpu_sigue_conectada = recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre);
+            if (cpu_sigue_conectada)
+                liberar_cpu(scheduler, cpu_libre);
+            else
+                desconectar_cpu(scheduler, cpu_libre);
         }
         else if (strcmp(algoritmo_ejecucion, "RR") == 0)
         {
@@ -243,8 +246,11 @@ void *planificador_corto_plazo(void *arg)
             pthread_create(&hilo_quantum, NULL, controlar_fin_quantum, datos_quantum);
             pthread_detach(hilo_quantum);
 
-             recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre);
-            liberar_cpu(scheduler, cpu_libre);
+            bool cpu_sigue_conectada = recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre);
+            if (cpu_sigue_conectada)
+                liberar_cpu(scheduler, cpu_libre);
+            else
+                desconectar_cpu(scheduler, cpu_libre);
         }
         else
         {
@@ -257,14 +263,41 @@ void *planificador_corto_plazo(void *arg)
 
     return NULL;
 }
-void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *cpu)
+bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *cpu)
 {
     int motivo = recibir_operacion(cpu->fd);
 
     if (motivo == -1)
     {
-        log_error(scheduler->logger, "Se desconecto CPU");
-        return;
+        log_error(scheduler->logger, "## CPU %d se desconecto", cpu->id);
+
+        pthread_mutex_lock(&scheduler->mutex_compactacion);
+        bool es_por_compactacion = scheduler->compactando;
+        pthread_mutex_unlock(&scheduler->mutex_compactacion);
+
+        t_estado estado_anterior = pcb->estado;
+        pcb->estado = READY;
+        log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+                 pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
+
+        pthread_mutex_lock(&scheduler->mutex_ready);
+        t_queue *cola_destino = (strcmp(scheduler->algoritmo, "CMN") == 0)
+            ? list_get(scheduler->colas_ready, pcb->prioridad)
+            : scheduler->listo;
+        insertar_al_frente_de_cola(cola_destino, pcb);
+        pthread_mutex_unlock(&scheduler->mutex_ready);
+
+        sem_post(&scheduler->sem_ready);
+
+        if (es_por_compactacion)
+        {
+            pthread_mutex_lock(&scheduler->mutex_compactacion);
+            scheduler->cpus_pendientes_desalojo--;
+            pthread_mutex_unlock(&scheduler->mutex_compactacion);
+            sem_post(&scheduler->sem_desalojo_completo);
+        }
+
+        return false;
     }
 
     t_list *valores = recibir_paquete(cpu->fd);
@@ -462,6 +495,7 @@ void recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
     }
 
     list_destroy_and_destroy_elements(valores, free);
+    return true;
 }
 
 void *controlar_fin_quantum(void *arg)
@@ -824,7 +858,24 @@ void liberar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu)
 
     sem_post(&scheduler->sem_cpu_libre);
 }
+void desconectar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu)
+{
+    pthread_mutex_lock(&scheduler->mutex_cpus);
 
+    for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
+    {
+        if (list_get(scheduler->cpus_conectadas, i) == cpu)
+        {
+            list_remove(scheduler->cpus_conectadas, i);
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+    close(cpu->fd);
+    free(cpu);
+}
 void *atender_cliente_scheduler(void *arg)
 {
     t_args_cliente_scheduler *datos = (t_args_cliente_scheduler *)arg;

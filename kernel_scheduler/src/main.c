@@ -1,5 +1,6 @@
 #include <utils/utils.h>
 #include <utils_scheduler.h>
+#include <signal.h>
 
 //-se conecta como cliente al kernel memory
 //-levanta un servidor para CPU e IO
@@ -7,6 +8,7 @@
 
 int main(int argc, char *argv[])
 {
+    signal(SIGPIPE, SIG_IGN);
     char *path_config = argv[1];
 
     // colas
