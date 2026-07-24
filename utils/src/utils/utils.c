@@ -265,60 +265,41 @@ char* tipo_io_to_string(t_tipo_io tipo_io)
             return "DESCONOCIDO";
     }
 }
-void enviar_solicitud_io(int socket_io, t_tipo_io tipo_io, uint32_t parametro, t_log* logger)
+void enviar_solicitud_io(int socket_io, t_tipo_io tipo_io, uint32_t pid, uint32_t parametro, void *contenido, uint32_t tam_contenido, t_log* logger)
 {
     t_paquete* paquete = crear_paquete(tipo_io);
 
-    switch(tipo_io)
+    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+    agregar_a_paquete(paquete, &parametro, sizeof(uint32_t));
+
+    if (tam_contenido > 0)
     {
-        case TIPO_IO_STDIN: {
-            char* mensaje = "";
-            agregar_a_paquete(paquete, mensaje, strlen(mensaje) + 1);
-            log_info(logger, "## Enviando solicitud STDIN");
-            break;
-        }
-
-        case TIPO_IO_STDOUT: {
-            char* mensaje = "";
-            agregar_a_paquete(paquete, mensaje, strlen(mensaje) + 1);
-            log_info(logger, "## Enviando solicitud STDOUT");
-            break;
-        }
-
-        case TIPO_IO_SLEEP: {
-            int tiempo_ms = (int)parametro;
-            agregar_a_paquete(paquete, &tiempo_ms, sizeof(int));
-            log_info(logger, "## Enviando solicitud SLEEP por %d ms", tiempo_ms);
-            break;
-        }
-
-        default:
-            log_warning(logger, "Tipo de IO desconocido: %d", tipo_io);
-            eliminar_paquete(paquete);
-            return;
+        agregar_a_paquete(paquete, contenido, tam_contenido);
     }
 
     enviar_paquete(paquete, socket_io);
     eliminar_paquete(paquete);
 
-    log_info(logger, "## Solicitud enviada a IO %s", tipo_io_to_string(tipo_io));
+    log_info(logger, "## Solicitud enviada a IO %s - PID: %u", tipo_io_to_string(tipo_io), pid);
 }
-char* recibir_respuesta_io(int socket_io)
+void* recibir_respuesta_io(int socket_io)
 {
     int cod_op = recibir_operacion(socket_io);
-
-    if (cod_op == -1)
-        return NULL;
+    if (cod_op == -1) return NULL;
 
     t_list* valores = recibir_paquete(socket_io);
+    void *contenido = NULL;
 
-    char* respuesta = list_get(valores, 0);
-    char* copia = strdup(respuesta);
+    if (list_size(valores) > 0)
+    {
+        contenido = list_get(valores, 0);
+        list_remove(valores, 0); // lo sacamos para que no se libere abajo
+    }
 
     list_destroy_and_destroy_elements(valores, free);
-
-    return copia;
+    return contenido; // NULL para STDOUT/SLEEP (no traen contenido de vuelta)
 }
+
 void atender_solicitud_io(int socket_scheduler, t_log* logger)
 {
     int cod_op = recibir_operacion(socket_scheduler);
@@ -330,42 +311,51 @@ void atender_solicitud_io(int socket_scheduler, t_log* logger)
     }
 
     t_list* parametros = recibir_paquete(socket_scheduler);
+    uint32_t *pid_recv = list_get(parametros, 0);
+    uint32_t *param_recv = list_get(parametros, 1);
+    uint32_t pid = *pid_recv;
+    uint32_t parametro = *param_recv;
 
     switch(cod_op)
     {
         case TIPO_IO_STDIN: {
-            char* mensaje = list_get(parametros, 0);
-            char entrada[128];
+            log_info(logger, "## PID: %u - Inicio de IO", pid);
+            log_info(logger, "## PID: %u - Ingrese %u caracteres:", pid, parametro);
 
-            log_info(logger, "## Solicitud STDIN: %s", mensaje);
+            char *entrada = malloc(parametro);
+            char linea[1024];
+            fgets(linea, sizeof(linea), stdin);
+            linea[strcspn(linea, "\n")] = '\0';
 
-            fgets(entrada, sizeof(entrada), stdin);
-            entrada[strcspn(entrada, "\n")] = '\0';
+            uint32_t leidos = strlen(linea);
+            for (uint32_t i = 0; i < parametro; i++)
+                entrada[i] = (i < leidos) ? linea[i] : '\0';
 
-            char respuesta[256];
-            snprintf(respuesta, sizeof(respuesta), "STDIN recibido: %s", entrada);
-
-            enviar_respuesta_io(socket_scheduler, TIPO_IO_STDIN, respuesta);
+            enviar_respuesta_io(socket_scheduler, TIPO_IO_STDIN, entrada, parametro);
+            log_info(logger, "## PID: %u - Fin de IO", pid);
+            free(entrada);
             break;
         }
 
         case TIPO_IO_STDOUT: {
-            char* mensaje = list_get(parametros, 0);
+            void *contenido = list_get(parametros, 2);
 
-            log_info(logger, "## Solicitud STDOUT: %s", mensaje);
+            log_info(logger, "## PID: %u - Inicio de IO", pid);
+            log_info(logger, "## PID: %u - %.*s", pid, parametro, (char*)contenido);
 
-            enviar_respuesta_io(socket_scheduler, TIPO_IO_STDOUT, "STDOUT ejecutado correctamente");
+            enviar_respuesta_io(socket_scheduler, TIPO_IO_STDOUT, NULL, 0);
+            log_info(logger, "## PID: %u - Fin de IO", pid);
             break;
         }
 
         case TIPO_IO_SLEEP: {
-            int* tiempo_ms = list_get(parametros, 0);
+            log_info(logger, "## PID: %u - Inicio de IO", pid);
+            log_info(logger, "## PID: %u - Haciendo sleep por %u milisegundos.", pid, parametro);
 
-           log_info(logger, "## Solicitud SLEEP por %d ms", *tiempo_ms);
+            usleep(parametro * 1000);
 
-            usleep((*tiempo_ms) * 1000);
-
-            enviar_respuesta_io(socket_scheduler, TIPO_IO_SLEEP, "SLEEP ejecutado correctamente");
+            enviar_respuesta_io(socket_scheduler, TIPO_IO_SLEEP, NULL, 0);
+            log_info(logger, "## PID: %u - Fin de IO", pid);
             break;
         }
 
@@ -377,13 +367,16 @@ void atender_solicitud_io(int socket_scheduler, t_log* logger)
     list_destroy_and_destroy_elements(parametros, free);
 }
 
-void enviar_respuesta_io(int socket_scheduler, t_tipo_io tipo_io, char* respuesta)
+void enviar_respuesta_io(int socket_scheduler, t_tipo_io tipo_io, void *contenido, uint32_t tam_contenido)
 {
     t_paquete* paquete = crear_paquete(tipo_io);
 
-    agregar_a_paquete(paquete, respuesta, strlen(respuesta) + 1);
-    enviar_paquete(paquete, socket_scheduler);
+    if (tam_contenido > 0)
+    {
+        agregar_a_paquete(paquete, contenido, tam_contenido);
+    }
 
+    enviar_paquete(paquete, socket_scheduler);
     eliminar_paquete(paquete);
 }
 

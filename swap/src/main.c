@@ -2,6 +2,7 @@
 #include <swap.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <commons/collections/list.h> 
 
 int        swap_fd    = -1; //-1 es el valor de no inicializado
 uint32_t   block_size = 0;
@@ -30,44 +31,42 @@ uint8_t *swap_read_block(uint32_t num_bloque, t_log *logger) {
 }
 
 void atender_km(int km_fd, t_log *logger) {
-    int8_t op;
- 
-    while (recv(km_fd, &op, sizeof(int8_t), MSG_WAITALL) > 0) { //MSG_WAITALL: es para esperar a tener todos los bytes pedidos, aca solo usamos 1.
- 
+    int op;
+
+    while ((op = recibir_operacion(km_fd)) != -1) { // NUEVO: lee un int (op-code de paquete), no un int8_t
+
+        t_list *valores = recibir_paquete(km_fd); // NUEVO: desempaqueta
+
         switch ((t_op_swap)op) {
- 
+
             case OP_SWAP_WRITE_BLOCK: {
-                uint32_t num_bloque;
-                recv(km_fd, &num_bloque, sizeof(uint32_t), MSG_WAITALL);
- 
-                uint32_t tamanio;
-                recv(km_fd, &tamanio, sizeof(uint32_t), MSG_WAITALL);
- 
-                uint8_t *data = malloc(tamanio);
-                recv(km_fd, data, tamanio, MSG_WAITALL);
- 
-                swap_write_block(num_bloque, data, logger);
-                free(data);
- 
+                uint32_t *num_bloque = list_get(valores, 0);
+                // list_get(valores, 1) es el tamanio (swap_block_size_km), no lo necesitamos:
+                // siempre escribimos block_size bytes, que es lo que ya asume swap_write_block.
+                uint8_t *data = list_get(valores, 2);
+
+                swap_write_block(*num_bloque, data, logger);
+
                 int8_t resp = RESP_OK;
                 send(km_fd, &resp, sizeof(int8_t), 0);
                 break;
             }
- 
+
             case OP_SWAP_READ_BLOCK: {
-                uint32_t num_bloque;
-                recv(km_fd, &num_bloque, sizeof(uint32_t), MSG_WAITALL);
- 
-                uint8_t *data = swap_read_block(num_bloque, logger);
- 
+                uint32_t *num_bloque = list_get(valores, 0);
+
+                uint8_t *data = swap_read_block(*num_bloque, logger);
+
                 send(km_fd, &block_size, sizeof(uint32_t), 0);
                 send(km_fd, data, block_size, 0);
                 free(data);
                 break;
             }
         }
+
+        list_destroy_and_destroy_elements(valores, free); // NUEVO: libera lo que devolvió recibir_paquete
     }
- 
+
     log_warning(logger, "Kernel Memory se desconecto.");
 }
 
