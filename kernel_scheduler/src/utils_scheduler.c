@@ -540,16 +540,15 @@ void *controlar_timeout_suspension(void *arg)
 
     free(datos);
 
-    usleep(scheduler->suspension_timeout * 1000); // habria que ver/preguntar si en el caso de que el proceso salga de block, este no lo ponga en susp block
+    usleep(scheduler->suspension_timeout * 1000);
 
+    // --- Paso 1: bajo el lock, solo identificar si corresponde suspender ---
     pthread_mutex_lock(&scheduler->mutex_bloqueos);
 
     t_bloqueo_activo *bloqueo = NULL;
-
     for (int i = 0; i < list_size(scheduler->bloqueos_activos); i++)
     {
         t_bloqueo_activo *actual = list_get(scheduler->bloqueos_activos, i);
-
         if (actual->id == id_bloqueo)
         {
             bloqueo = actual;
@@ -557,32 +556,45 @@ void *controlar_timeout_suspension(void *arg)
         }
     }
 
-if (bloqueo != NULL && bloqueo->pcb->estado == BLOCK)
+    bool corresponde_suspender = (bloqueo != NULL && bloqueo->pcb->estado == BLOCK);
+    t_pcb *pcb_a_suspender = corresponde_suspender ? bloqueo->pcb : NULL;
+
+    pthread_mutex_unlock(&scheduler->mutex_bloqueos);   // <-- soltar ANTES de ir a red
+
+    if (!corresponde_suspender)
+        return NULL;
+
+    // --- Paso 2: la llamada de red, SIN ningún mutex del scheduler tomado ---
+    t_estado estado_anterior = pcb_a_suspender->estado;
+    bool suspension_ok = pedir_suspension_proceso(scheduler, pcb_a_suspender->pid);
+    if (!suspension_ok)
     {
-        t_estado estado_anterior = bloqueo->pcb->estado;
-
-        bool suspension_ok = pedir_suspension_proceso(scheduler, bloqueo->pcb->pid); // NUEVO
-        if (!suspension_ok)
-        {
-            log_error(scheduler->logger,
-                      "## (%u) No se pudo suspender en Kernel Memory (sin espacio en SWAP)",
-                      bloqueo->pcb->pid);
-        }
-
-        bloqueo->pcb->estado = SUSP_BLOCK;
-
-        pthread_mutex_lock(&scheduler->mutex_susp_block);
-        queue_push(scheduler->suspendidos_block, bloqueo->pcb);
-        pthread_mutex_unlock(&scheduler->mutex_susp_block);
-
-        log_info(
-            scheduler->logger,
-            "## (%u) Pasa del estado %s al estado %s por timeout de IO",
-            bloqueo->pcb->pid,
-            estado_a_string[estado_anterior],
-            estado_a_string[bloqueo->pcb->estado]);
+        log_error(scheduler->logger,
+                  "## (%u) No se pudo suspender en Kernel Memory (sin espacio en SWAP)",
+                  pcb_a_suspender->pid);
     }
+
+    // --- Paso 3: re-tomar el lock solo para actualizar estado/colas ---
+    pthread_mutex_lock(&scheduler->mutex_bloqueos);
+
+    pcb_a_suspender->estado = SUSP_BLOCK;
+
+    pthread_mutex_lock(&scheduler->mutex_susp_block);
+    queue_push(scheduler->suspendidos_block, pcb_a_suspender);
+    pthread_mutex_unlock(&scheduler->mutex_susp_block);
+
+    log_info(
+        scheduler->logger,
+        "## (%u) Pasa del estado %s al estado %s por timeout de IO",
+        pcb_a_suspender->pid,
+        estado_a_string[estado_anterior],
+        estado_a_string[pcb_a_suspender->estado]);
+
+    pthread_mutex_unlock(&scheduler->mutex_bloqueos);
+
+    return NULL;
 }
+
 void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t direccion_logica, uint32_t parametro)
 {
     t_estado estado_anterior = pcb->estado;
