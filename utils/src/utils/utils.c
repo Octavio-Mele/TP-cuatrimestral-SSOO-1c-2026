@@ -115,14 +115,16 @@ t_paquete* crear_paquete(op_code codigo) {
 t_list* recibir_paquete(int socket_cliente) {
     int size;
     int desplazamiento = 0;
-    void* buffer = malloc(sizeof(int));
+    void* buffer = NULL;
 
     // 1. Recibimos el tamaño total del stream de datos
     recv(socket_cliente, &size, sizeof(int), MSG_WAITALL);
-    buffer = realloc(buffer, size);
 
+    if (size > 0) {
     // 2. Recibimos todo el contenido de una sola vez
-    recv(socket_cliente, buffer, size, MSG_WAITALL);
+        buffer = malloc(size);
+        recv(socket_cliente, buffer, size, MSG_WAITALL);
+    }
 
     t_list* valores = list_create();
 
@@ -145,6 +147,7 @@ t_list* recibir_paquete(int socket_cliente) {
     free(buffer);
     return valores;
 }
+
 void enviar_creacion_proceso_a_memoria(int socket_memoria, uint32_t pid, char* path)
 {
     t_paquete* paquete = crear_paquete(CREAR_PROCESO);
@@ -303,12 +306,6 @@ void* recibir_respuesta_io(int socket_io)
 void atender_solicitud_io(int socket_scheduler, t_log* logger)
 {
     int cod_op = recibir_operacion(socket_scheduler);
-
-    if (cod_op == -1)
-    {
-        log_error(logger, "Se desconecto Kernel Scheduler");
-        return;
-    }
 
     t_list* parametros = recibir_paquete(socket_scheduler);
     uint32_t *pid_recv = list_get(parametros, 0);
