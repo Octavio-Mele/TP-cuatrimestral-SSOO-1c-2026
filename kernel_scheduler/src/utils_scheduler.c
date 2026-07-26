@@ -210,9 +210,10 @@ void *planificador_corto_plazo(void *arg)
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb_a_ejecutar->estado]);
 
-        pthread_mutex_lock(&scheduler->mutex_cpus);      // NUEVO
-        cpu_libre->pcb_actual = pcb_a_ejecutar;           // NUEVO
-        pthread_mutex_unlock(&scheduler->mutex_cpus);     // NUEVO
+        pthread_mutex_lock(&scheduler->mutex_cpus);     
+        cpu_libre->pcb_actual = pcb_a_ejecutar;          
+        cpu_libre->token_ejecucion++;                   
+        pthread_mutex_unlock(&scheduler->mutex_cpus);     
 
         if (strcmp(algoritmo_ejecucion, "FIFO") == 0)
         {
@@ -235,7 +236,6 @@ void *planificador_corto_plazo(void *arg)
             enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
 
             pthread_mutex_lock(&scheduler->mutex_cpus);
-            cpu_libre->token_ejecucion++;
             uint64_t token_actual = cpu_libre->token_ejecucion;
             pthread_mutex_unlock(&scheduler->mutex_cpus);
 
