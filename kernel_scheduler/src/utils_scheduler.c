@@ -202,8 +202,10 @@ void *planificador_corto_plazo(void *arg)
 
         char *algoritmo_ejecucion = algoritmo_para_pcb(scheduler, pcb_a_ejecutar);
 
+        pthread_mutex_lock(&scheduler->mutex_bloqueos);
         t_estado estado_anterior = pcb_a_ejecutar->estado;
         pcb_a_ejecutar->estado = EXEC;
+        pthread_mutex_unlock(&scheduler->mutex_bloqueos);
 
         log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
                  pcb_a_ejecutar->pid,
@@ -388,8 +390,10 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
         uint32_t prioridad_causante = cpu->prioridad_causante_desalojo;      // NUEVO
         pthread_mutex_unlock(&scheduler->mutex_cpus);                       // NUEVO
 
+        pthread_mutex_lock(&scheduler->mutex_bloqueos);
         t_estado estado_anterior = pcb->estado;
         pcb->estado = READY;
+        pthread_mutex_unlock(&scheduler->mutex_bloqueos);
 
         if (es_por_compactacion)
         {
@@ -597,8 +601,10 @@ void *controlar_timeout_suspension(void *arg)
 
 void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t direccion_logica, uint32_t parametro)
 {
+    pthread_mutex_lock(&scheduler->mutex_bloqueos);
     t_estado estado_anterior = pcb->estado;
     pcb->estado = BLOCK;
+    pthread_mutex_unlock(&scheduler->mutex_bloqueos);
 
     log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
              pcb->pid,
