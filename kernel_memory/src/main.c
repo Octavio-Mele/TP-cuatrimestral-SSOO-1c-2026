@@ -173,6 +173,33 @@ void op_get_instruction(t_list *valores, int fd, t_log *logger)
     free(instruccion);
 }
 
+// NUEVO: le devuelve a la CPU la lista completa de Memory Sticks conectados
+void op_consultar_sticks(int fd)
+{
+    pthread_mutex_lock(&mutex_sticks);
+
+    uint32_t cantidad = list_size(lista_memory_sticks);
+    t_paquete *paquete = crear_paquete(CONSULTAR_MEMORY_STICKS);
+    agregar_a_paquete(paquete, &cantidad, sizeof(uint32_t));
+
+    for (uint32_t i = 0; i < cantidad; i++)
+    {
+        t_memory_stick *ms = list_get(lista_memory_sticks, i);
+        t_stick_info info;
+        info.id = ms->id;
+        info.base_global = ms->base_global;
+        info.tamanio = ms->tamanio;
+        info.puerto_cpu = ms->puerto_cpu;
+        strcpy(info.ip, ms->ip);
+        agregar_a_paquete(paquete, &info, sizeof(t_stick_info));
+    }
+
+    pthread_mutex_unlock(&mutex_sticks);
+
+    enviar_paquete(paquete, fd);
+    eliminar_paquete(paquete);
+}
+
 // liberar espacio
 void op_get_free_space(int fd)
 {
@@ -1007,6 +1034,9 @@ void *loop_operaciones(void *arg)
         case DESSUSPENDER_PROCESO:
             op_unsuspend_process(valores, fd, logger);
             break;
+        case CONSULTAR_MEMORY_STICKS:
+            op_consultar_sticks(fd);
+            break;
         default:
             log_warning(logger, "Op-code desconocido: %d", op);
             break;
@@ -1073,8 +1103,12 @@ void despachar_cliente(int cliente_fd, t_log *logger)
     {
         int32_t id;
         uint32_t tamanio;
+        int32_t puerto_cpu;
+        char ip_stick[16] = {0};
         recv(cliente_fd, &id, sizeof(int32_t), MSG_WAITALL);
         recv(cliente_fd, &tamanio, sizeof(uint32_t), MSG_WAITALL);
+        recv(cliente_fd, &puerto_cpu, sizeof(int32_t), MSG_WAITALL); // NUEVO
+        recv(cliente_fd, ip_stick, sizeof(ip_stick), MSG_WAITALL);   // NUEVO
 
         pthread_mutex_lock(&mutex_sticks);
         t_memory_stick *ms = malloc(sizeof(t_memory_stick));
@@ -1082,6 +1116,8 @@ void despachar_cliente(int cliente_fd, t_log *logger)
         ms->id = id;
         ms->tamanio = tamanio;
         ms->base_global = 0;
+        ms->puerto_cpu = puerto_cpu; // NUEVO
+        strcpy(ms->ip, ip_stick);    // NUEVO
 
         if (!list_is_empty(lista_memory_sticks))
         {

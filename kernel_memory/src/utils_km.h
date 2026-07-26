@@ -51,6 +51,8 @@ typedef struct {
     uint32_t id;
     uint32_t tamanio;
     uint32_t base_global;
+    int32_t  puerto_cpu; 
+    char     ip[16];     
 } t_memory_stick;
 
 
@@ -78,6 +80,7 @@ void op_save_context(t_list *valores, int fd, t_log *logger);
 void op_load_context(t_list *valores, int fd, t_log *logger);
 void op_suspend_process(t_list *valores, int fd, t_log *logger);   // NUEVO: SUSPENDER_PROCESO
 void op_unsuspend_process(t_list *valores, int fd, t_log *logger); // NUEVO: DESSUSPENDER_PROCESO
+void op_consultar_sticks(int fd);
 void notificar_memoria_disponible(t_log *logger);                 // NUEVO: aviso al KS
 
 

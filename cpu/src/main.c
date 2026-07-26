@@ -48,10 +48,7 @@ int main(int argc, char *argv[])
         log_error(logger, "Handshake fallido.");
     }
     //-----------------------Conexion y handshake con Memory Stick-----------------------//
-    conexion_ms = crear_conexion(ip, puertoMs);
-    send(conexion_ms, &tipo, sizeof(int8_t), 0);
-    send(conexion_ms, &id_cpu_int, sizeof(int32_t), 0);
-    recv(conexion_ms, &respuesta, sizeof(int8_t), MSG_WAITALL);
+    t_list *conexiones_sticks = list_create();
     if (respuesta == 0)
     {
         log_info(logger, "## Conectado a Memory Stick");
@@ -104,7 +101,7 @@ int main(int argc, char *argv[])
             solicitar_contexto_memoria(conexion_km, pid_actual, tabla_segmentos, logger);
 
             // Ejecutar el proceso
-            ejecutar_proceso(conexion_km, conexion_ks, conexion_ms, &mis_registros, pid_actual, tam_max_segmento, tabla_segmentos, logger);
+            ejecutar_proceso(conexion_km, conexion_ks, &conexiones_sticks, id_cpu_int, &mis_registros, pid_actual, tam_max_segmento, tabla_segmentos, logger);
 
             log_info(logger, "## Ciclo de ejecución finalizado para PID: %u. Volviendo a esperar...", pid_actual);
             list_destroy_and_destroy_elements(valores, free);

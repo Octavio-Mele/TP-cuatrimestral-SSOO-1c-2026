@@ -51,6 +51,7 @@ typedef enum {
     DESALOJO_CPUS_OK,        
     SUSPENDER_PROCESO,     // ks a km: mover segmentos a swap: para check final
     DESSUSPENDER_PROCESO,  // ks a km: restaurar segmentos desde swap: para check final
+    CONSULTAR_MEMORY_STICKS, // NUEVO: cpu a km, pide la lista de sticks conectados
 } op_code;
 
 //Instrucciones
@@ -90,6 +91,15 @@ typedef enum
     SWAP             = 4,
     IO               = 5
 } t_modulo;
+
+// NUEVO: info de un Memory Stick, usada para que la CPU sepa a dónde conectarse
+typedef struct {
+    uint32_t id;
+    uint32_t base_global;
+    uint32_t tamanio;
+    int32_t  puerto_cpu;
+    char     ip[16];
+} t_stick_info;
 
 typedef enum
 {

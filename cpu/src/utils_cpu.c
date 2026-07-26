@@ -1,7 +1,84 @@
 #include "utils_cpu.h"
+typedef struct
+{
+    uint32_t id;
+    int socket;
+} t_stick_conexion;
 
+t_list *pedir_lista_sticks(int socket_km)
+{
+    int op = CONSULTAR_MEMORY_STICKS;
+    send(socket_km, &op, sizeof(int), 0);
+
+    t_list *paquete_recibido = recibir_paquete(socket_km);
+    uint32_t *cantidad = list_get(paquete_recibido, 0);
+    t_list *sticks = list_create();
+
+    for (uint32_t i = 0; i < *cantidad; i++)
+    {
+        t_stick_info *info = list_get(paquete_recibido, i + 1);
+        t_stick_info *copia = malloc(sizeof(t_stick_info));
+        memcpy(copia, info, sizeof(t_stick_info));
+        list_add(sticks, copia);
+    }
+
+    list_destroy_and_destroy_elements(paquete_recibido, free);
+    return sticks;
+}
+
+int obtener_socket_stick(int socket_km, uint32_t dir_fisica, t_list **conexiones_cacheadas, int32_t id_cpu, t_log *logger)
+{
+    t_list *sticks = pedir_lista_sticks(socket_km);
+
+    t_stick_info *elegido = NULL;
+    for (int i = 0; i < list_size(sticks); i++)
+    {
+        t_stick_info *s = list_get(sticks, i);
+        if (dir_fisica >= s->base_global && dir_fisica < s->base_global + s->tamanio)
+        {
+            elegido = s;
+            break;
+        }
+    }
+
+    if (elegido == NULL)
+    {
+        log_error(logger, "No se encontró Memory Stick para la dirección física %u", dir_fisica);
+        list_destroy_and_destroy_elements(sticks, free);
+        return -1;
+    }
+
+    for (int i = 0; i < list_size(*conexiones_cacheadas); i++)
+    {
+        t_stick_conexion *c = list_get(*conexiones_cacheadas, i);
+        if (c->id == elegido->id)
+        {
+            int socket_encontrado = c->socket;
+            list_destroy_and_destroy_elements(sticks, free);
+            return socket_encontrado;
+        }
+    }
+
+    char puerto_str[16];
+    sprintf(puerto_str, "%d", elegido->puerto_cpu);
+    int nuevo_socket = crear_conexion(elegido->ip, puerto_str);
+
+    int8_t tipo = CPU;
+    int8_t resp;
+    send(nuevo_socket, &tipo, sizeof(int8_t), 0);
+    send(nuevo_socket, &id_cpu, sizeof(int32_t), 0);
+    recv(nuevo_socket, &resp, sizeof(int8_t), MSG_WAITALL);
+
+    t_stick_conexion *nueva = malloc(sizeof(t_stick_conexion));
+    nueva->id = elegido->id;
+    nueva->socket = nuevo_socket;
+    list_add(*conexiones_cacheadas, nueva);
+
+    list_destroy_and_destroy_elements(sticks, free);
+    return nuevo_socket;
+}
 //------------------- Ciclo de Instrucción de la CPU -------------------//
-void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_registros *registros, uint32_t pid, uint32_t tam_max_segmento, t_list *tabla_segmentos, t_log *logger)
+void ejecutar_proceso(int socket_memoria, int socket_kernel, t_list **conexiones_sticks, int32_t id_cpu, t_registros *registros, uint32_t pid, uint32_t tam_max_segmento, t_list *tabla_segmentos, t_log *logger)
 {
     bool esta_activo = true;
     while (esta_activo)
@@ -105,12 +182,18 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
             {
                 log_error(logger, "## PID: %u - Error: Segmentation Fault (Segmento: %u, Offset: %u)", pid, num_segmento, desplazamiento);
                 registros->PC++; // Incrementamos por consistencia antes de desalojar
-                devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT,0 ,0);
+                devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT, 0, 0);
                 esta_activo = false;
                 break;
             }
 
             uint32_t dir_fisica = seg->base + desplazamiento;
+            int socket_ms = obtener_socket_stick(socket_memoria, dir_fisica, conexiones_sticks, id_cpu, logger);
+            if (socket_ms == -1)
+            {
+                esta_activo = false;
+                break;
+            }
 
             // Solicitud de lectura al Memory Stick mediante paquete estructurado
             t_paquete *paq_lectura = crear_paquete(LECTURA);
@@ -168,6 +251,12 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
             }
 
             uint32_t dir_fisica = seg->base + desplazamiento;
+            int socket_ms = obtener_socket_stick(socket_memoria, dir_fisica, conexiones_sticks, id_cpu, logger);
+            if (socket_ms == -1)
+            {
+                esta_activo = false;
+                break;
+            }
 
             // Armamos el paquete estructurado para escribir en el Memory Stick
             t_paquete *paq_escritura = crear_paquete(ESCRITURA);
@@ -216,23 +305,32 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
             uint32_t dir_fisica_origen = seg_si->base + desp_si;
             uint32_t dir_fisica_destino = seg_di->base + desp_di;
 
+            // NUEVO: origen y destino pueden estar en Memory Sticks distintos
+            int socket_origen = obtener_socket_stick(socket_memoria, dir_fisica_origen, conexiones_sticks, id_cpu, logger);
+            int socket_destino = obtener_socket_stick(socket_memoria, dir_fisica_destino, conexiones_sticks, id_cpu, logger);
+            if (socket_origen == -1 || socket_destino == -1)
+            {
+                esta_activo = false;
+                break;
+            }
+
             t_paquete *paq_lectura = crear_paquete(LECTURA);
             agregar_a_paquete(paq_lectura, &dir_fisica_origen, sizeof(uint32_t));
             agregar_a_paquete(paq_lectura, &tamanio_copia, sizeof(int));
-            enviar_paquete(paq_lectura, socket_ms);
+            enviar_paquete(paq_lectura, socket_origen);
             eliminar_paquete(paq_lectura);
 
-            recibir_operacion(socket_ms);
-            t_list *datos_leidos = recibir_paquete(socket_ms);
+            recibir_operacion(socket_origen);
+            t_list *datos_leidos = recibir_paquete(socket_origen);
             void *buffer_copia = list_get(datos_leidos, 0);
 
             t_paquete *paq_escritura = crear_paquete(ESCRITURA);
             agregar_a_paquete(paq_escritura, &dir_fisica_destino, sizeof(uint32_t));
             agregar_a_paquete(paq_escritura, &tamanio_copia, sizeof(int));
             agregar_a_paquete(paq_escritura, buffer_copia, tamanio_copia);
-            enviar_paquete(paq_escritura, socket_ms);
+            enviar_paquete(paq_escritura, socket_destino);
             eliminar_paquete(paq_escritura);
-            recibir_operacion(socket_ms);
+            recibir_operacion(socket_destino);
 
             list_destroy_and_destroy_elements(datos_leidos, free);
             log_info(logger, "## PID: %u - COPY_MEM exitoso. %u bytes de DF %u a DF %u", pid, tamanio_copia, dir_fisica_origen, dir_fisica_destino);
@@ -300,8 +398,6 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, int socket_ms, t_re
             log_error(logger, "Instrucción no reconocida.");
             esta_activo = false;
             break;
-
-        
         }
         //--------------- FIN DEL CICLO ---------------//
         if (!salto_realizado && esta_activo)
@@ -337,7 +433,7 @@ t_instrucciones filtrar_instruccion(char *texto_instruccion)
         return MOV_OUT;
     if (strcmp(texto_instruccion, "EXIT") == 0)
         return EXIT;
-     if (strcmp(texto_instruccion, "NOOP") == 0)
+    if (strcmp(texto_instruccion, "NOOP") == 0)
         return NOOP;
     if (strcmp(texto_instruccion, "COPY_MEM") == 0)
         return COPY_MEM;

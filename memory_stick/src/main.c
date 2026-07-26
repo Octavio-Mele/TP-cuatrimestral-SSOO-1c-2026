@@ -9,9 +9,7 @@ int main(int argc, char *argv[])
 {
     // Argumentos de terminal (config, id, tamaño)
     char *path_config = argv[1];
-    char *id_ms = argv[2];
-    int32_t id_ms_int = atoi(id_ms);
-    uint32_t tamanio_memoria = (uint32_t)atoi(argv[3]);
+    uint32_t tamanio_memoria = (uint32_t)atoi(argv[2]);
 
     int conexion;
     char *ip;
@@ -19,6 +17,7 @@ int main(int argc, char *argv[])
     char *puertoms_sv;
     int server_fd;
     int cliente_fd;
+    int id_ms_int;
 
     int8_t tipo = MEMORY_STICK;
     int8_t respuesta = -1;
@@ -29,15 +28,16 @@ int main(int argc, char *argv[])
     t_config *config;
     char nombre_log[50];
 
-    // logger
-    sprintf(nombre_log, "memory_stick(%s).log", id_ms);
-    logger = iniciar_logger(nombre_log, "Memory Stick");
-
     // config
-    config = iniciar_config("memory_stick.config");
+    config = iniciar_config(path_config);
     ip = config_get_string_value(config, "IP");
     puertokm = config_get_string_value(config, "PUERTOKM");
     puertoms_sv = config_get_string_value(config, "PUERTOMS_SV");
+    id_ms_int = config_get_int_value(config, "ID");
+
+    // logger
+    sprintf(nombre_log, "memory_stick(%d).log", id_ms_int);
+    logger = iniciar_logger(nombre_log, "Memory Stick");
 
     delay_memoria = config_get_int_value(config, "MEMORY_DELAY");
 
@@ -54,10 +54,18 @@ int main(int argc, char *argv[])
     log_info(logger, "Memoria física inicializada correctamente con un tamaño de %u bytes.", tamanio_memoria);
 
     // cliente
+    // cliente
     conexion = crear_conexion(ip, puertokm);
+    int32_t puerto_cpu_int = atoi(puertoms_sv);
+
+    char ip_buffer[16] = {0};
+    strncpy(ip_buffer, ip, sizeof(ip_buffer) - 1);
+
     send(conexion, &tipo, sizeof(int8_t), 0);
     send(conexion, &id_ms_int, sizeof(int32_t), 0);
     send(conexion, &tamanio_memoria, sizeof(uint32_t), 0);
+    send(conexion, &puerto_cpu_int, sizeof(int32_t), 0);
+    send(conexion, ip_buffer, sizeof(ip_buffer), 0); 
 
     recv(conexion, &respuesta, sizeof(int8_t), MSG_WAITALL);
     if (respuesta == 0)
