@@ -70,6 +70,8 @@ bool process_exists(uint32_t pid)
 void free_process(t_proceso_km *p)
 {
     liberar_instrucciones(p->instrucciones);
+    list_destroy_and_destroy_elements(p->tabla_segmentos, free);      // NUEVO
+    list_destroy_and_destroy_elements(p->tabla_segmentos_swap, free); // NUEVO
     free(p);
     usleep(50 * 1000);
 }

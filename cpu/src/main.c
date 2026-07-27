@@ -107,6 +107,8 @@ int main(int argc, char *argv[])
             list_destroy_and_destroy_elements(valores, free);
         }
     }
+    list_destroy_and_destroy_elements(tabla_segmentos, free);  
+    list_destroy_and_destroy_elements(conexiones_sticks, free); 
 
     config_destroy(config);
     log_destroy(logger);

@@ -4,6 +4,18 @@ void finalizar_todos_por_bsod(t_scheduler *scheduler) // si nos dicen algo copia
 {
     pthread_mutex_lock(&scheduler->mutex_procesos);
 
+    pthread_mutex_lock(&scheduler->mutex_cpus);
+    for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
+    {
+        t_cpu_conectada *cpu = list_get(scheduler->cpus_conectadas, i);
+        if (cpu->ocupada)
+        {
+            int interrupcion = INTERRUPCION;
+            send(cpu->fd, &interrupcion, sizeof(int), 0);
+        }
+    }
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+
     for (int i = 0; i < list_size(scheduler->procesos); i++)
     {
         t_pcb *pcb = list_get(scheduler->procesos, i);
