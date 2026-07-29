@@ -124,11 +124,13 @@ int main(int argc, char *argv[])
         {
             t_pcb *pcb = malloc(sizeof(t_pcb));
             pcb->pid = (uint32_t)(i - 2);
-            pcb->prioridad = 0; // aca q pasa
+            pcb->prioridad = 0; 
             pcb->prioridad_heredada = false;
             pcb->estado = NEW;
             memset(&pcb->registros, 0, sizeof(t_registros));
             pcb->tabla_segmentos = list_create();
+            pcb->io_stdin_pendiente = false;
+            pcb->io_stdin_datos = NULL;
 
             enviar_creacion_proceso_a_memoria(conexion, pcb->pid, argv[i]);
             int8_t respuesta_creacion;

@@ -126,7 +126,7 @@ void *worker_cola_io(void *arg);
 void *monitor_bsod_largo_plazo(void *arg);
 void finalizar_todos_por_bsod(t_scheduler *scheduler);
 void* controlar_timeout_suspension(void* arg);
-bool pedir_suspension_proceso(t_scheduler *scheduler, uint32_t pid);     // NUEVO
+int pedir_suspension_proceso(t_scheduler *scheduler, uint32_t pid);     // NUEVO
 bool pedir_desuspension_proceso(t_scheduler *scheduler, uint32_t pid);   // NUEVO
 void intentar_desuspender_procesos(t_scheduler *scheduler);              // NUEVO: reemplaza el placeholder
 bool encolar_ready(t_scheduler *scheduler, t_pcb *pcb);

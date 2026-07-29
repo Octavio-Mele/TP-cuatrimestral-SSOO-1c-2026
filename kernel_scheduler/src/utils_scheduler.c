@@ -4,18 +4,6 @@ void finalizar_todos_por_bsod(t_scheduler *scheduler) // si nos dicen algo copia
 {
     pthread_mutex_lock(&scheduler->mutex_procesos);
 
-    pthread_mutex_lock(&scheduler->mutex_cpus);
-    for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
-    {
-        t_cpu_conectada *cpu = list_get(scheduler->cpus_conectadas, i);
-        if (cpu->ocupada)
-        {
-            int interrupcion = INTERRUPCION;
-            send(cpu->fd, &interrupcion, sizeof(int), 0);
-        }
-    }
-    pthread_mutex_unlock(&scheduler->mutex_cpus);
-
     for (int i = 0; i < list_size(scheduler->procesos); i++)
     {
         t_pcb *pcb = list_get(scheduler->procesos, i);
@@ -214,26 +202,24 @@ void *planificador_corto_plazo(void *arg)
 
         char *algoritmo_ejecucion = algoritmo_para_pcb(scheduler, pcb_a_ejecutar);
 
-        pthread_mutex_lock(&scheduler->mutex_bloqueos);
         t_estado estado_anterior = pcb_a_ejecutar->estado;
         pcb_a_ejecutar->estado = EXEC;
-        pthread_mutex_unlock(&scheduler->mutex_bloqueos);
 
         log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
                  pcb_a_ejecutar->pid,
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb_a_ejecutar->estado]);
 
-        pthread_mutex_lock(&scheduler->mutex_cpus);     
-        cpu_libre->pcb_actual = pcb_a_ejecutar;          
-        cpu_libre->token_ejecucion++;                   
-        pthread_mutex_unlock(&scheduler->mutex_cpus);     
+        pthread_mutex_lock(&scheduler->mutex_cpus);
+        cpu_libre->pcb_actual = pcb_a_ejecutar;
+        cpu_libre->token_ejecucion++;
+        pthread_mutex_unlock(&scheduler->mutex_cpus);
 
         if (strcmp(algoritmo_ejecucion, "FIFO") == 0)
         {
             log_info(scheduler->logger, "## (%u) Ejecutando por FIFO en CPU %d", pcb_a_ejecutar->pid, cpu_libre->id);
 
-           enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
+            enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
             bool cpu_sigue_conectada = recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre);
             if (cpu_sigue_conectada)
                 liberar_cpu(scheduler, cpu_libre);
@@ -300,8 +286,8 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
 
         pthread_mutex_lock(&scheduler->mutex_ready);
         t_queue *cola_destino = (strcmp(scheduler->algoritmo, "CMN") == 0)
-            ? list_get(scheduler->colas_ready, pcb->prioridad)
-            : scheduler->listo;
+                                    ? list_get(scheduler->colas_ready, pcb->prioridad)
+                                    : scheduler->listo;
         insertar_al_frente_de_cola(cola_destino, pcb);
         pthread_mutex_unlock(&scheduler->mutex_ready);
 
@@ -380,38 +366,36 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
         ejecutar_mutex_unlock(scheduler, pcb, nombre_mutex);
     }
     else if (motivo == DESALOJO_EXIT)
-{
-    t_estado estado_anterior = pcb->estado;
-    pcb->estado = EXIT_STATE;
+    {
+        t_estado estado_anterior = pcb->estado;
+        pcb->estado = EXIT_STATE;
 
-    log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
-             pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
-    log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de EXIT", pcb->pid);
+        log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
+                 pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
+        log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de EXIT", pcb->pid);
 
-    pedir_finalizacion_proceso(scheduler, pcb->pid);
-}
+        pedir_finalizacion_proceso(scheduler, pcb->pid);
+    }
     else if (motivo == DESALOJO_FIN_QUANTUM)
     {
         pthread_mutex_lock(&scheduler->mutex_compactacion);
         bool es_por_compactacion = scheduler->compactando;
         pthread_mutex_unlock(&scheduler->mutex_compactacion);
 
-        pthread_mutex_lock(&scheduler->mutex_cpus);                          // NUEVO
-        bool es_por_prioridad = cpu->desalojo_por_prioridad_pendiente;       // NUEVO
-        uint32_t pid_causante = cpu->pid_causante_desalojo;                  // NUEVO
-        uint32_t prioridad_causante = cpu->prioridad_causante_desalojo;      // NUEVO
-        pthread_mutex_unlock(&scheduler->mutex_cpus);                       // NUEVO
+        pthread_mutex_lock(&scheduler->mutex_cpus);                     // NUEVO
+        bool es_por_prioridad = cpu->desalojo_por_prioridad_pendiente;  // NUEVO
+        uint32_t pid_causante = cpu->pid_causante_desalojo;             // NUEVO
+        uint32_t prioridad_causante = cpu->prioridad_causante_desalojo; // NUEVO
+        pthread_mutex_unlock(&scheduler->mutex_cpus);                   // NUEVO
 
-        pthread_mutex_lock(&scheduler->mutex_bloqueos);
         t_estado estado_anterior = pcb->estado;
         pcb->estado = READY;
-        pthread_mutex_unlock(&scheduler->mutex_bloqueos);
 
         if (es_por_compactacion)
         {
             log_info(scheduler->logger, "## (%u) - Desalojado por compactacion", pcb->pid);
         }
-        else if (es_por_prioridad)                                          // NUEVO
+        else if (es_por_prioridad) // NUEVO
         {
             log_info(scheduler->logger,
                      "## (%u) Prioridad: %u - Desalojado por cola más prioritaria por el proceso %u con prioridad %u",
@@ -430,8 +414,8 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
         {
             // CAMBIO: ahora respeta el algoritmo (CMN usa colas_ready, no scheduler->listo)
             t_queue *cola_destino = (strcmp(scheduler->algoritmo, "CMN") == 0)
-                ? list_get(scheduler->colas_ready, pcb->prioridad)
-                : scheduler->listo;
+                                        ? list_get(scheduler->colas_ready, pcb->prioridad)
+                                        : scheduler->listo;
             insertar_al_frente_de_cola(cola_destino, pcb);
         }
         else
@@ -469,7 +453,7 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
         log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de SEG_FAULT", pcb->pid);
         pedir_finalizacion_proceso(scheduler, pcb->pid);
     }
-    
+
     else if (motivo == DESALOJO_MEM_ALLOC)
     {
         log_info(scheduler->logger, "## (%u) - Solicitó syscall: MEM_ALLOC", pcb->pid);
@@ -484,7 +468,7 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
             pcb->estado = EXIT_STATE;
             log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
                      pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
-            log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de OUT_OF_MEMORY", pcb->pid);//revisar OUT OF MEMORY
+            log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de OUT_OF_MEMORY", pcb->pid); // revisar OUT OF MEMORY
             pedir_finalizacion_proceso(scheduler, pcb->pid);
         }
         else
@@ -575,18 +559,24 @@ void *controlar_timeout_suspension(void *arg)
     bool corresponde_suspender = (bloqueo != NULL && bloqueo->pcb->estado == BLOCK);
     t_pcb *pcb_a_suspender = corresponde_suspender ? bloqueo->pcb : NULL;
 
-    pthread_mutex_unlock(&scheduler->mutex_bloqueos);   // <-- soltar ANTES de ir a red
+    pthread_mutex_unlock(&scheduler->mutex_bloqueos); // <-- soltar ANTES de ir a red
 
     if (!corresponde_suspender)
         return NULL;
 
     // --- Paso 2: la llamada de red, SIN ningún mutex del scheduler tomado ---
     t_estado estado_anterior = pcb_a_suspender->estado;
-    bool suspension_ok = pedir_suspension_proceso(scheduler, pcb_a_suspender->pid);
-    if (!suspension_ok)
+    int suspension_result = pedir_suspension_proceso(scheduler, pcb_a_suspender->pid);
+    if (suspension_result == 0)
     {
         log_error(scheduler->logger,
                   "## (%u) No se pudo suspender en Kernel Memory (sin espacio en SWAP)",
+                  pcb_a_suspender->pid);
+    }
+    else if (suspension_result == -1)
+    {
+        log_error(scheduler->logger,
+                  "## (%u) No se pudo suspender: se perdio la conexion con Kernel Memory",
                   pcb_a_suspender->pid);
     }
 
@@ -613,10 +603,8 @@ void *controlar_timeout_suspension(void *arg)
 
 void bloquear_por_io(t_scheduler *scheduler, t_pcb *pcb, t_tipo_io tipo_io, uint32_t direccion_logica, uint32_t parametro)
 {
-    pthread_mutex_lock(&scheduler->mutex_bloqueos);
     t_estado estado_anterior = pcb->estado;
     pcb->estado = BLOCK;
-    pthread_mutex_unlock(&scheduler->mutex_bloqueos);
 
     log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
              pcb->pid,
@@ -664,7 +652,8 @@ t_mutex_scheduler *buscar_mutex(t_scheduler *scheduler, char *nombre)
     for (int i = 0; i < list_size(scheduler->mutexes); i++)
     {
         t_mutex_scheduler *m = list_get(scheduler->mutexes, i);
-        if (strcmp(m->nombre, nombre) == 0) return m;
+        if (strcmp(m->nombre, nombre) == 0)
+            return m;
     }
     return NULL;
 }
@@ -698,8 +687,7 @@ static void ordenar_por_prioridad_estable(t_pcb **arr, int n)
     }
 }
 
-
-//raaaaro
+// raaaaro
 void intentar_desuspender_procesos(t_scheduler *scheduler)
 {
     pthread_mutex_lock(&scheduler->mutex_susp_ready);
@@ -723,6 +711,15 @@ void intentar_desuspender_procesos(t_scheduler *scheduler)
 
         if (pedir_desuspension_proceso(scheduler, pcb->pid))
         {
+            if (pcb->io_stdin_pendiente)
+            {
+                pedir_escritura_memoria(scheduler, pcb->pid, pcb->io_stdin_dir_logica,
+                                        pcb->io_stdin_datos, pcb->io_stdin_tamanio);
+                free(pcb->io_stdin_datos);
+                pcb->io_stdin_datos = NULL;
+                pcb->io_stdin_pendiente = false;
+            }
+
             t_estado estado_anterior = pcb->estado;
             pcb->estado = READY;
 
@@ -783,16 +780,16 @@ void ejecutar_mutex_lock(t_scheduler *scheduler, t_pcb *pcb, char *nombre)
         return;
     }
 
-    t_pcb *dueño = NULL;          // NUEVO: variables que sobreviven al unlock de mutex_mutexes
-    uint32_t prio_anterior = 0;   // NUEVO
-    bool hubo_herencia = false;   // NUEVO
+    t_pcb *dueño = NULL;        // NUEVO: variables que sobreviven al unlock de mutex_mutexes
+    uint32_t prio_anterior = 0; // NUEVO
+    bool hubo_herencia = false; // NUEVO
 
     // ocupado -> herencia de prioridad (0 = más prioritario, según el esquema de colas CMN)
-       if (pcb->prioridad < m->pcb_dueño->prioridad)
+    if (pcb->prioridad < m->pcb_dueño->prioridad)
     {
-        dueño = m->pcb_dueño;              // NUEVO: guardo el puntero
-        prio_anterior = dueño->prioridad;  // NUEVO: guardo la prioridad vieja
-        hubo_herencia = true;              // NUEVO
+        dueño = m->pcb_dueño;             // NUEVO: guardo el puntero
+        prio_anterior = dueño->prioridad; // NUEVO: guardo la prioridad vieja
+        hubo_herencia = true;             // NUEVO
 
         if (!dueño->prioridad_heredada)
         {
@@ -811,7 +808,7 @@ void ejecutar_mutex_lock(t_scheduler *scheduler, t_pcb *pcb, char *nombre)
     pthread_mutex_unlock(&scheduler->mutex_mutexes);
     // OJO: acá NO se libera la CPU con sem_post ni se reencola — el proceso queda
     // "colgado" en m->cola_espera hasta que alguien haga MUTEX_UNLOCK.
-     if (hubo_herencia)
+    if (hubo_herencia)
     {
         log_info(scheduler->logger, "## %u Cambio de prioridad: %u - %u",
                  dueño->pid, prio_anterior, dueño->prioridad);
@@ -918,10 +915,9 @@ void registrar_cpu(t_scheduler *scheduler, int fd, int32_t id)
     cpu->id = id;
     cpu->ocupada = false;
     cpu->pcb_actual = NULL;                        // NUEVO
-    cpu->desalojo_por_prioridad_pendiente = false;  // NUEVO
-    cpu->pid_causante_desalojo = 0;                 // NUEVO
-    cpu->prioridad_causante_desalojo = 0;            // NUEVO
-
+    cpu->desalojo_por_prioridad_pendiente = false; // NUEVO
+    cpu->pid_causante_desalojo = 0;                // NUEVO
+    cpu->prioridad_causante_desalojo = 0;          // NUEVO
 
     pthread_mutex_lock(&scheduler->mutex_cpus);
     list_add(scheduler->cpus_conectadas, cpu);
@@ -958,7 +954,7 @@ void liberar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu)
     pthread_mutex_lock(&scheduler->mutex_cpus);
     cpu->ocupada = false;
     cpu->pcb_actual = NULL;                        // NUEVO
-    cpu->desalojo_por_prioridad_pendiente = false;  // NUEVO
+    cpu->desalojo_por_prioridad_pendiente = false; // NUEVO
     pthread_mutex_unlock(&scheduler->mutex_cpus);
 
     sem_post(&scheduler->sem_cpu_libre);
@@ -1123,7 +1119,8 @@ bool pedir_eliminacion_segmento(t_scheduler *scheduler, uint32_t pid, uint32_t i
     return ok;
 }
 
-bool pedir_suspension_proceso(t_scheduler *scheduler, uint32_t pid)
+// devuelve: 1 = OK, 0 = Kernel Memory respondio RESP_ERR, -1 = fallo de conexion
+int pedir_suspension_proceso(t_scheduler *scheduler, uint32_t pid)
 {
     pthread_mutex_lock(&scheduler->mutex_memoria_io);
 
@@ -1133,10 +1130,14 @@ bool pedir_suspension_proceso(t_scheduler *scheduler, uint32_t pid)
     eliminar_paquete(paquete);
 
     int8_t resp;
-    bool ok = recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL) > 0 && resp == RESP_OK;
+    ssize_t recibido = recv(scheduler->socket_memoria_io, &resp, sizeof(int8_t), MSG_WAITALL);
 
     pthread_mutex_unlock(&scheduler->mutex_memoria_io);
-    return ok;
+
+    if (recibido <= 0)
+        return -1; // se cayo la conexion con Kernel Memory
+
+    return (resp == RESP_OK) ? 1 : 0;
 }
 
 bool pedir_desuspension_proceso(t_scheduler *scheduler, uint32_t pid)
@@ -1203,6 +1204,8 @@ t_pcb *crear_proceso_runtime(t_scheduler *scheduler, char *archivo, uint32_t pri
     pcb->estado = NEW;
     memset(&pcb->registros, 0, sizeof(t_registros));
     pcb->tabla_segmentos = list_create();
+    pcb->io_stdin_pendiente = false;
+    pcb->io_stdin_datos = NULL;
 
     pthread_mutex_lock(&scheduler->mutex_procesos);
     list_add(scheduler->procesos, pcb);
@@ -1270,7 +1273,25 @@ void *worker_cola_io(void *arg)
 
         if (pedido->tipo == TIPO_IO_STDIN && respuesta != NULL)
         {
-            pedir_escritura_memoria(scheduler, pedido->pcb->pid, pedido->direccion_logica, respuesta, pedido->parametro);
+            if (pedido->pcb->estado == SUSP_BLOCK)
+            {
+                // El proceso ya fue suspendido: sus segmentos están en SWAP,
+                // no existe memoria principal donde escribir todavía.
+                // Guardamos el resultado para volcarlo cuando se des-suspenda
+                pedido->pcb->io_stdin_pendiente = true;
+                pedido->pcb->io_stdin_dir_logica = pedido->direccion_logica;
+                pedido->pcb->io_stdin_tamanio = pedido->parametro;
+                pedido->pcb->io_stdin_datos = malloc(pedido->parametro);
+                memcpy(pedido->pcb->io_stdin_datos, respuesta, pedido->parametro);
+
+                log_warning(scheduler->logger,
+                            "## (%u) IO STDIN completada estando SUSP_BLOCK: escritura diferida hasta la des-suspension",
+                            pedido->pcb->pid);
+            }
+            else
+            {
+                pedir_escritura_memoria(scheduler, pedido->pcb->pid, pedido->direccion_logica, respuesta, pedido->parametro);
+            }
         }
         if (respuesta != NULL)
             free(respuesta);
@@ -1352,7 +1373,7 @@ void *worker_cola_io(void *arg)
 // y el desalojo entre colas está habilitado, le manda una interrupción.
 void intentar_desalojo_por_prioridad(t_scheduler *scheduler, t_pcb *pcb_entrante)
 {
-    if (!scheduler->desalojo_entre_colas)//nunca le doy valor a este desalojo
+    if (!scheduler->desalojo_entre_colas) // nunca le doy valor a este desalojo
         return;
     if (strcmp(scheduler->algoritmo, "CMN") != 0)
         return; // la prioridad solo tiene sentido en Colas Multinivel
@@ -1411,8 +1432,10 @@ void insertar_al_frente_de_cola(t_queue *cola, t_pcb *pcb)
 // utils_scheduler.c
 bool quitar_de_colas_ready(t_scheduler *scheduler, t_pcb *pcb, uint32_t prioridad_actual)
 {
-    if (strcmp(scheduler->algoritmo, "CMN") != 0) return false;
-    if (prioridad_actual >= (uint32_t)scheduler->cantidad_colas) return false;
+    if (strcmp(scheduler->algoritmo, "CMN") != 0)
+        return false;
+    if (prioridad_actual >= (uint32_t)scheduler->cantidad_colas)
+        return false;
 
     t_queue *cola = list_get(scheduler->colas_ready, prioridad_actual);
     t_queue *temp = queue_create();
@@ -1421,10 +1444,15 @@ bool quitar_de_colas_ready(t_scheduler *scheduler, t_pcb *pcb, uint32_t priorida
     while (!queue_is_empty(cola))
     {
         t_pcb *actual = queue_pop(cola);
-        if (actual == pcb && !encontrado) { encontrado = true; continue; }
+        if (actual == pcb && !encontrado)
+        {
+            encontrado = true;
+            continue;
+        }
         queue_push(temp, actual);
     }
-    while (!queue_is_empty(temp)) queue_push(cola, queue_pop(temp));
+    while (!queue_is_empty(temp))
+        queue_push(cola, queue_pop(temp));
     queue_destroy(temp);
     return encontrado;
 }
@@ -1433,7 +1461,8 @@ bool quitar_de_colas_ready(t_scheduler *scheduler, t_pcb *pcb, uint32_t priorida
 // a su prioridad actual. Se usa después de heredar/revertir prioridad.
 void reubicar_en_ready_si_corresponde(t_scheduler *scheduler, t_pcb *pcb, uint32_t prioridad_vieja)
 {
-    if (strcmp(scheduler->algoritmo, "CMN") != 0) return;
+    if (strcmp(scheduler->algoritmo, "CMN") != 0)
+        return;
 
     pthread_mutex_lock(&scheduler->mutex_ready);
     if (pcb->estado == READY && quitar_de_colas_ready(scheduler, pcb, prioridad_vieja))

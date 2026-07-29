@@ -52,7 +52,8 @@ typedef struct {
     uint32_t tamanio;
     uint32_t base_global;
     int32_t  puerto_cpu; 
-    char     ip[16];     
+    char     ip[16];   
+    pthread_mutex_t mutex_transaccion;  
 } t_memory_stick;
 
 
@@ -100,6 +101,10 @@ uint32_t dir_en_stick(t_memory_stick *ms, uint32_t dir_fisica_global);
  
 uint8_t *leer_de_sticks(uint32_t dir_fisica_global, uint32_t tamanio, t_log *logger);
 int escribir_en_sticks(uint32_t dir_fisica_global, uint8_t *data, uint32_t tamanio, t_log *logger);
+
+// Prototipos (las definiciones pueden ir más abajo en el archivo)
+int obtener_ks_fd(void);
+void asignar_conexion_ks(int cliente_fd);
 
 //char *buscar_instruccion(uint32_t pid, uint32_t pc);
 

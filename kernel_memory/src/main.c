@@ -284,6 +284,13 @@ void op_create_segment(t_list *valores, int fd, t_log *logger)
                     {
                         // Leer datos del segmento desde los sticks
                         uint8_t *datos = leer_de_sticks(seg->base, seg->limite, logger);
+                        if (!datos)
+                        {
+                            log_error(logger,
+                                      "Compactacion: fallo al leer segmento %u del PID en compactacion",
+                                      seg->id_segmento);
+                            continue;
+                        }
                         // Escribir en nueva posición
                         escribir_en_sticks(cursor, datos, seg->limite, logger);
                         free(datos);
@@ -503,7 +510,6 @@ void op_write_mem(t_list *valores, int fd, t_log *logger)
     if (!proc)
     {
         pthread_mutex_unlock(&mutex_procesos);
-        free(data);
         log_error(logger, "op_write_mem: PID %u no encontrado", pid);
         int8_t err = RESP_ERR;
         send(fd, &err, sizeof(int8_t), 0);
@@ -516,7 +522,6 @@ void op_write_mem(t_list *valores, int fd, t_log *logger)
     if (dir_fisica == UINT32_MAX)
     {
         log_error(logger, "PID %u: SEG_FAULT en escritura dir_logica=%u tam=%u", pid, dir_logica, tamanio);
-        free(data);
         int8_t err = RESP_ERR;
         send(fd, &err, sizeof(int8_t), 0);
         return;
@@ -525,8 +530,6 @@ void op_write_mem(t_list *valores, int fd, t_log *logger)
     log_info(logger, "## PID: %u - Escritura - Dir. Fisica: %u - Tamaño: %u", pid, dir_fisica, tamanio);
 
     escribir_en_sticks(dir_fisica, data, tamanio, logger);
-    free(data);
-
     int8_t ok = RESP_OK;
     send(fd, &ok, sizeof(int8_t), 0);
 }
@@ -627,12 +630,29 @@ void op_suspend_process(t_list *valores, int fd, t_log *logger)
     }
 
     // 2) por cada segmento: leerlo de los sticks, volcarlo a SWAP bloque por bloque, y liberar la memoria principal
+    t_list *pendientes_liberar = list_create(); // t_hueco* temporales (base/tamanio)
     int cantidad_segmentos = list_size(proc->tabla_segmentos);
     for (int i = cantidad_segmentos - 1; i >= 0; i--)
     {
         t_segmento *seg = list_remove(proc->tabla_segmentos, i);
 
         uint8_t *datos = leer_de_sticks(seg->base, seg->limite, logger);
+
+        if (!datos)
+        {
+            log_error(logger,
+                      "PID %u: fallo al leer segmento %u desde los Memory Sticks al intentar suspender",
+                      pid, seg->id_segmento);
+
+            // devolvemos el segmento a la tabla para no perderlo, liberamos lo tomado y cortamos
+            list_add(proc->tabla_segmentos, seg);
+            pthread_mutex_unlock(&mutex_bloques_swap);
+            pthread_mutex_unlock(&mutex_procesos);
+
+            int8_t err = RESP_ERR;
+            send(fd, &err, sizeof(int8_t), 0);
+            return;
+        }
 
         t_segmento_swap *seg_swap = malloc(sizeof(t_segmento_swap));
         seg_swap->id_segmento = seg->id_segmento;
@@ -641,7 +661,7 @@ void op_suspend_process(t_list *valores, int fd, t_log *logger)
 
         uint32_t restante = seg->limite;
         uint32_t offset = 0;
-        uint8_t *buffer_bloque = malloc(swap_block_size_km);
+        // Antes del loop, agregar:
         pthread_mutex_lock(&mutex_swap_conn);
         while (restante > 0)
         {
@@ -669,13 +689,25 @@ void op_suspend_process(t_list *valores, int fd, t_log *logger)
         pthread_mutex_unlock(&mutex_swap_conn);
 
         free(datos);
-        free(buffer_bloque);
-        liberar_segmento_en_huecos(seg->base, seg->limite);
+        t_hueco *pendiente = malloc(sizeof(t_hueco));
+        pendiente->base = seg->base;
+        pendiente->tamanio = seg->limite;
+        list_add(pendientes_liberar, pendiente);
         free(seg);
-
         list_add(proc->tabla_segmentos_swap, seg_swap);
     }
+
     pthread_mutex_unlock(&mutex_bloques_swap);
+
+    pthread_mutex_lock(&mutex_huecos);
+    for (int i = 0; i < list_size(pendientes_liberar); i++)
+    {
+        t_hueco *p = list_get(pendientes_liberar, i);
+        liberar_segmento_en_huecos(p->base, p->tamanio);
+    }
+    pthread_mutex_unlock(&mutex_huecos);
+    list_destroy_and_destroy_elements(pendientes_liberar, free);
+
     pthread_mutex_unlock(&mutex_procesos);
 
     log_info(logger, "## PID: %u - Segmentos movidos a SWAP", pid);
@@ -1109,8 +1141,8 @@ void despachar_cliente(int cliente_fd, t_log *logger)
         char ip_stick[16] = {0};
         recv(cliente_fd, &id, sizeof(int32_t), MSG_WAITALL);
         recv(cliente_fd, &tamanio, sizeof(uint32_t), MSG_WAITALL);
-        recv(cliente_fd, &puerto_cpu, sizeof(int32_t), MSG_WAITALL); // NUEVO
-        recv(cliente_fd, ip_stick, sizeof(ip_stick), MSG_WAITALL);   // NUEVO
+        recv(cliente_fd, &puerto_cpu, sizeof(int32_t), MSG_WAITALL);
+        recv(cliente_fd, ip_stick, sizeof(ip_stick), MSG_WAITALL);
 
         pthread_mutex_lock(&mutex_sticks);
         t_memory_stick *ms = malloc(sizeof(t_memory_stick));
@@ -1118,27 +1150,27 @@ void despachar_cliente(int cliente_fd, t_log *logger)
         ms->id = id;
         ms->tamanio = tamanio;
         ms->base_global = 0;
-        ms->puerto_cpu = puerto_cpu; // NUEVO
-        strcpy(ms->ip, ip_stick);    // NUEVO
-
+        ms->puerto_cpu = puerto_cpu;
+        strcpy(ms->ip, ip_stick);
+        pthread_mutex_init(&ms->mutex_transaccion, NULL);
         if (!list_is_empty(lista_memory_sticks))
         {
             t_memory_stick *ultimo = list_get(lista_memory_sticks,
                                               list_size(lista_memory_sticks) - 1);
             ms->base_global = ultimo->base_global + ultimo->tamanio;
         }
-
         list_add(lista_memory_sticks, ms);
+        uint32_t nuevo_hueco_base = ms->base_global;
+        uint32_t nuevo_hueco_tam = ms->tamanio;
+        pthread_mutex_unlock(&mutex_sticks);
 
         // agregar hueco correspondiente al nuevo stick
         pthread_mutex_lock(&mutex_huecos);
         t_hueco *h = malloc(sizeof(t_hueco));
-        h->base = ms->base_global;
-        h->tamanio = ms->tamanio;
+        h->base = nuevo_hueco_base;
+        h->tamanio = nuevo_hueco_tam;
         list_add(lista_huecos, h);
         pthread_mutex_unlock(&mutex_huecos);
-
-        pthread_mutex_unlock(&mutex_sticks);
 
         log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio);
         send(cliente_fd, &ok, sizeof(int8_t), 0);
