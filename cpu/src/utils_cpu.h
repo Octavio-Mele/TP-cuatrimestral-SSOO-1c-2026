@@ -25,6 +25,35 @@ void devolver_contexto_con_string_al_kernel(int socket_kernel, uint32_t pid, t_r
 void devolver_contexto_init_proc_al_kernel(int socket_kernel, uint32_t pid, t_registros* registros, char* archivo, uint32_t prioridad);
 void solicitar_contexto_memoria(int socket_memoria, uint32_t pid, t_list* tabla_segmentos, t_log* logger);
 t_list* pedir_lista_sticks(int socket_km);
-int obtener_socket_stick(int socket_km, uint32_t dir_fisica, t_list **conexiones_cacheadas, int32_t id_cpu, t_log *logger);
+int obtener_socket_stick(int socket_km, uint32_t dir_fisica_global, t_list **conexiones_cacheadas,
+    int32_t id_cpu,
+    uint32_t *dir_local,
+    uint32_t *bytes_disponibles,
+    t_log *logger
+);
+
+bool leer_memoria_fisica( //dejarlindo
+    int socket_km,
+    t_list **conexiones_cacheadas,
+    int32_t id_cpu,
+    uint32_t dir_fisica_global,
+    uint32_t tamanio,
+    void *destino,
+    t_log *logger
+);
+
+t_segmento *buscar_segmento_por_id(
+    t_list *tabla_segmentos,
+    uint32_t id_segmento);
+
+bool escribir_memoria_fisica(
+    int socket_km,
+    t_list **conexiones_cacheadas,
+    int32_t id_cpu,
+    uint32_t dir_fisica_global,
+    uint32_t tamanio,
+    const void *origen,
+    t_log *logger
+);
 #endif
 

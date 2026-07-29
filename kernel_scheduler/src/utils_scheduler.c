@@ -305,6 +305,11 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
     }
 
     t_list *valores = recibir_paquete(cpu->fd);
+
+    pthread_mutex_lock(&scheduler->mutex_cpus);
+    cpu->ocupada = false;
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+
     uint32_t *pid_recibido = list_get(valores, 0);
     uint32_t *direccion_logica = list_get(valores, 1);
     uint32_t *parametro_extra = list_get(valores, 2);
