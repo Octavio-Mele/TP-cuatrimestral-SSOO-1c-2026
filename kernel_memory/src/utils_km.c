@@ -199,11 +199,14 @@ uint8_t *leer_de_sticks(uint32_t dir_fisica_global, uint32_t tamanio, t_log *log
         agregar_a_paquete(pkt, &dir_local, sizeof(uint32_t));
         uint32_t tam = a_leer;
         agregar_a_paquete(pkt, &tam, sizeof(uint32_t));
+
         enviar_paquete(pkt, ms->socket);
         eliminar_paquete(pkt);
 
+        recibir_operacion(ms->socket);
         t_list *resp = recibir_paquete(ms->socket);
         void *datos = list_get(resp, 0);
+
         memcpy(resultado + leido_total, datos, a_leer);
         list_destroy_and_destroy_elements(resp, free);
         pthread_mutex_unlock(&ms->mutex_transaccion);
@@ -246,8 +249,7 @@ int escribir_en_sticks(uint32_t dir_fisica_global, uint8_t *data, uint32_t taman
 
         enviar_paquete(pkt, ms->socket);
         eliminar_paquete(pkt);
-        int32_t conf;
-        recv(ms->socket, &conf, sizeof(int32_t), MSG_WAITALL);
+        int32_t conf = recibir_operacion(ms->socket); // Memory Stick manda la confirmación como opcode ESCRITURA, no como paquete
         pthread_mutex_unlock(&ms->mutex_transaccion);
 
         log_info(logger, "## Escritura en Memory Stick %u - Dir. Local: %u - Tamaño: %u",
