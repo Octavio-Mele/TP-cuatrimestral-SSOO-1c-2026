@@ -62,6 +62,12 @@ typedef struct
 } t_cpu_conectada;
 typedef struct
 {
+    t_scheduler *scheduler;
+    t_cpu_conectada *cpu;
+    t_pcb *pcb;
+} t_args_ejecucion_cpu;
+typedef struct
+{
     char *nombre;
     t_pcb *pcb_dueño;      // NULL si está libre
     t_queue *cola_espera;  // PCBs bloqueados esperando el mutex
@@ -149,4 +155,5 @@ void intentar_desalojo_por_prioridad(t_scheduler *scheduler, t_pcb *pcb_entrante
 void insertar_al_frente_de_cola(t_queue *cola, t_pcb *pcb);
 bool quitar_de_colas_ready(t_scheduler *scheduler, t_pcb *pcb, uint32_t prioridad_actual);
 void reubicar_en_ready_si_corresponde(t_scheduler *scheduler, t_pcb *pcb, uint32_t prioridad_vieja);
+void *worker_ejecucion_cpu(void *arg);
 #endif

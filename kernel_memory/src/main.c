@@ -1232,12 +1232,34 @@ void despachar_cliente(int cliente_fd, t_log *logger)
         uint32_t nuevo_hueco_tam = ms->tamanio;
         pthread_mutex_unlock(&mutex_sticks);
 
-        // agregar hueco correspondiente al nuevo stick
+        // Agregar la memoria nueva y consolidarla con un hueco adyacente.
         pthread_mutex_lock(&mutex_huecos);
-        t_hueco *h = malloc(sizeof(t_hueco));
-        h->base = nuevo_hueco_base;
-        h->tamanio = nuevo_hueco_tam;
-        list_add(lista_huecos, h);
+
+        t_hueco *hueco_adyacente = NULL;
+
+        for (int i = 0; i < list_size(lista_huecos); i++)
+        {
+            t_hueco *hueco = list_get(lista_huecos, i);
+
+            if (hueco->base + hueco->tamanio == nuevo_hueco_base)
+            {
+                hueco_adyacente = hueco;
+                break;
+            }
+        }
+
+        if (hueco_adyacente != NULL)
+        {
+            hueco_adyacente->tamanio += nuevo_hueco_tam;
+        }
+        else
+        {
+            t_hueco *nuevo_hueco = malloc(sizeof(t_hueco));
+            nuevo_hueco->base = nuevo_hueco_base;
+            nuevo_hueco->tamanio = nuevo_hueco_tam;
+            list_add(lista_huecos, nuevo_hueco);
+        }
+
         pthread_mutex_unlock(&mutex_huecos);
 
         log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio);

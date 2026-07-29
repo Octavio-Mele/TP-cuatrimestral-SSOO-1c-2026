@@ -157,10 +157,63 @@ void enviar_proceso_a_cpu(int socket_cpu, t_pcb *pcb)
     enviar_paquete(paquete, socket_cpu);
     eliminar_paquete(paquete);
 }
+void *worker_ejecucion_cpu(void *arg)
+{
+    t_args_ejecucion_cpu *datos = (t_args_ejecucion_cpu *)arg;
+    t_scheduler *scheduler = datos->scheduler;
+    t_cpu_conectada *cpu = datos->cpu;
+    t_pcb *pcb = datos->pcb;
+
+    free(datos);
+
+    char *algoritmo_ejecucion = algoritmo_para_pcb(scheduler, pcb);
+
+    if (strcmp(algoritmo_ejecucion, "FIFO") == 0)
+    {
+        log_info(scheduler->logger, "## (%u) Ejecutando por FIFO en CPU %d", pcb->pid, cpu->id);
+        enviar_proceso_a_cpu(cpu->fd, pcb);
+
+        bool cpu_sigue_conectada = recibir_contexto_cpu(scheduler, pcb, cpu);
+
+        if (cpu_sigue_conectada)
+            liberar_cpu(scheduler, cpu);
+        else
+            desconectar_cpu(scheduler, cpu);
+    }
+    else if (strcmp(algoritmo_ejecucion, "RR") == 0)
+    {
+        log_info(scheduler->logger, "## (%u) Ejecutando por RR con quantum %d ms en CPU %d", pcb->pid, scheduler->quantum, cpu->id);
+
+        enviar_proceso_a_cpu(cpu->fd, pcb);
+
+        t_args_quantum *datos_quantum = malloc(sizeof(t_args_quantum));
+        datos_quantum->scheduler = scheduler;
+        datos_quantum->cpu = cpu;
+        datos_quantum->token_ejecucion = cpu->token_ejecucion;
+        datos_quantum->quantum_ms = scheduler->quantum;
+
+        pthread_t hilo_quantum;
+        pthread_create(&hilo_quantum, NULL, controlar_fin_quantum, datos_quantum);
+        pthread_detach(hilo_quantum);
+
+        bool cpu_sigue_conectada = recibir_contexto_cpu(scheduler, pcb, cpu);
+
+        if (cpu_sigue_conectada)
+            liberar_cpu(scheduler, cpu);
+        else
+            desconectar_cpu(scheduler, cpu);
+    }
+    else
+    {
+        log_warning(scheduler->logger, "Algoritmo de corto plazo desconocido: %s", algoritmo_ejecucion);
+        liberar_cpu(scheduler, cpu);
+    }
+
+    return NULL;
+}
 
 void *planificador_corto_plazo(void *arg)
-// Por ahora, como CPU real todavía no ejecuta, sem_cpu_libre se libera dentro del mismo planificador. Más adelante, cuando CPU responda,
-// ese sem_post(&sem_cpu_libre) debería hacerse cuando vuelva la respuesta de CPU.
+
 {
     t_scheduler *scheduler = (t_scheduler *)arg;
 
@@ -215,54 +268,15 @@ void *planificador_corto_plazo(void *arg)
         cpu_libre->token_ejecucion++;
         pthread_mutex_unlock(&scheduler->mutex_cpus);
 
-        if (strcmp(algoritmo_ejecucion, "FIFO") == 0)
-        {
-            log_info(scheduler->logger, "## (%u) Ejecutando por FIFO en CPU %d", pcb_a_ejecutar->pid, cpu_libre->id);
+        t_args_ejecucion_cpu *datos_ejecucion = malloc(sizeof(t_args_ejecucion_cpu));
+        datos_ejecucion->scheduler = scheduler;
+        datos_ejecucion->cpu = cpu_libre;
+        datos_ejecucion->pcb = pcb_a_ejecutar;
 
-            enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
-            bool cpu_sigue_conectada = recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre);
-            if (cpu_sigue_conectada)
-                liberar_cpu(scheduler, cpu_libre);
-            else
-                desconectar_cpu(scheduler, cpu_libre);
-        }
-        else if (strcmp(algoritmo_ejecucion, "RR") == 0)
-        {
-            log_info(scheduler->logger, "## (%u) Ejecutando por RR con quantum %d ms en CPU %d",
-                     pcb_a_ejecutar->pid,
-                     scheduler->quantum,
-                     cpu_libre->id);
-
-            enviar_proceso_a_cpu(cpu_libre->fd, pcb_a_ejecutar);
-
-            pthread_mutex_lock(&scheduler->mutex_cpus);
-            uint64_t token_actual = cpu_libre->token_ejecucion;
-            pthread_mutex_unlock(&scheduler->mutex_cpus);
-
-            // Armar y lanzar el hilo que va a interrumpir cuando se cumpla el quantum
-            t_args_quantum *datos_quantum = malloc(sizeof(t_args_quantum));
-            datos_quantum->scheduler = scheduler;
-            datos_quantum->cpu = cpu_libre;
-            datos_quantum->token_ejecucion = token_actual;
-            datos_quantum->quantum_ms = scheduler->quantum;
-
-            pthread_t hilo_quantum;
-            pthread_create(&hilo_quantum, NULL, controlar_fin_quantum, datos_quantum);
-            pthread_detach(hilo_quantum);
-
-            bool cpu_sigue_conectada = recibir_contexto_cpu(scheduler, pcb_a_ejecutar, cpu_libre);
-            if (cpu_sigue_conectada)
-                liberar_cpu(scheduler, cpu_libre);
-            else
-                desconectar_cpu(scheduler, cpu_libre);
-        }
-        else
-        {
-            log_warning(scheduler->logger, "Algoritmo de corto plazo desconocido: %s",
-                        scheduler->algoritmo);
-
-            liberar_cpu(scheduler, cpu_libre);
-        }
+        pthread_t hilo_ejecucion;
+        pthread_create(&hilo_ejecucion, NULL, worker_ejecucion_cpu, datos_ejecucion);
+        pthread_detach(hilo_ejecucion);
+        
     }
 
     return NULL;
