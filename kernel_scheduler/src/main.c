@@ -88,6 +88,7 @@ int main(int argc, char *argv[])
     scheduler->cpus_conectadas = list_create();
     scheduler->cpus_pendientes_desalojo = 0;
     scheduler->compactando = false;
+    scheduler->finalizando_por_bsod = false;
 
 
     pthread_mutex_init(&scheduler->mutex_compactacion, NULL);

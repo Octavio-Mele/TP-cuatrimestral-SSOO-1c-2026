@@ -1,7 +1,8 @@
 #include <utils_scheduler.h>
 
-void finalizar_todos_por_bsod(t_scheduler *scheduler) // si nos dicen algo copiamos esto pero para cada cola de estado de proceso
+void finalizar_todos_por_bsod(t_scheduler *scheduler)
 {
+    desalojar_cpus_por_bsod(scheduler);
     pthread_mutex_lock(&scheduler->mutex_procesos);
 
     for (int i = 0; i < list_size(scheduler->procesos); i++)
@@ -57,6 +58,40 @@ void desalojar_cpus_por_compactacion(t_scheduler *scheduler)
     if (ocupadas == 0)
     {
         return; // no habia nada para desalojar
+    }
+
+    for (int i = 0; i < ocupadas; i++)
+    {
+        sem_wait(&scheduler->sem_desalojo_completo);
+    }
+}
+
+void desalojar_cpus_por_bsod(t_scheduler *scheduler)
+{
+    pthread_mutex_lock(&scheduler->mutex_compactacion);
+    scheduler->finalizando_por_bsod = true;
+    pthread_mutex_unlock(&scheduler->mutex_compactacion);
+
+    pthread_mutex_lock(&scheduler->mutex_cpus);
+
+    int ocupadas = 0;
+    for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
+    {
+        t_cpu_conectada *cpu = list_get(scheduler->cpus_conectadas, i);
+        if (cpu->ocupada)
+        {
+            ocupadas++;
+            int interrupcion = INTERRUPCION;
+            send(cpu->fd, &interrupcion, sizeof(int), 0);
+        }
+    }
+    scheduler->cpus_pendientes_desalojo = ocupadas;
+
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
+
+    if (ocupadas == 0)
+    {
+        return; // no había ninguna CPU ejecutando algo
     }
 
     for (int i = 0; i < ocupadas; i++)
@@ -213,7 +248,6 @@ void *worker_ejecucion_cpu(void *arg)
 }
 
 void *planificador_corto_plazo(void *arg)
-
 {
     t_scheduler *scheduler = (t_scheduler *)arg;
 
@@ -223,7 +257,7 @@ void *planificador_corto_plazo(void *arg)
         sem_wait(&scheduler->sem_cpu_libre);
 
         pthread_mutex_lock(&scheduler->mutex_compactacion);
-        bool bloqueado_por_compactacion = scheduler->compactando;
+        bool bloqueado_por_compactacion = scheduler->compactando || scheduler->finalizando_por_bsod; 
         pthread_mutex_unlock(&scheduler->mutex_compactacion);
 
         if (bloqueado_por_compactacion)
@@ -234,22 +268,29 @@ void *planificador_corto_plazo(void *arg)
             continue;
         }
 
-        t_cpu_conectada *cpu_libre = obtener_cpu_libre(scheduler);
-
-        if (cpu_libre == NULL)
-        {
-            // No debería pasar si sem_cpu_libre está bien contado, pero por las dudas no se pierde el permiso:
-            sem_post(&scheduler->sem_cpu_libre);
-            continue;
-        }
-
         pthread_mutex_lock(&scheduler->mutex_ready);
         t_pcb *pcb_a_ejecutar = desencolar_ready(scheduler);
         pthread_mutex_unlock(&scheduler->mutex_ready);
 
         if (pcb_a_ejecutar == NULL)
         {
-            liberar_cpu(scheduler, cpu_libre);
+            // No debería pasar si sem_ready está bien contado, pero por las dudas no se pierde el permiso:
+            sem_post(&scheduler->sem_cpu_libre);
+            continue;
+        }
+
+        t_cpu_conectada *cpu_libre = asignar_pcb_a_cpu_libre(scheduler, pcb_a_ejecutar);
+
+        if (cpu_libre == NULL)
+        {
+            pthread_mutex_lock(&scheduler->mutex_ready);
+            t_queue *cola_destino = (strcmp(scheduler->algoritmo, "CMN") == 0)
+                                        ? list_get(scheduler->colas_ready, pcb_a_ejecutar->prioridad)
+                                        : scheduler->listo;
+            insertar_al_frente_de_cola(cola_destino, pcb_a_ejecutar);
+            pthread_mutex_unlock(&scheduler->mutex_ready);
+
+            sem_post(&scheduler->sem_ready);
             continue;
         }
 
@@ -263,11 +304,6 @@ void *planificador_corto_plazo(void *arg)
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb_a_ejecutar->estado]);
 
-        pthread_mutex_lock(&scheduler->mutex_cpus);
-        cpu_libre->pcb_actual = pcb_a_ejecutar;
-        cpu_libre->token_ejecucion++;
-        pthread_mutex_unlock(&scheduler->mutex_cpus);
-
         t_args_ejecucion_cpu *datos_ejecucion = malloc(sizeof(t_args_ejecucion_cpu));
         datos_ejecucion->scheduler = scheduler;
         datos_ejecucion->cpu = cpu_libre;
@@ -276,11 +312,11 @@ void *planificador_corto_plazo(void *arg)
         pthread_t hilo_ejecucion;
         pthread_create(&hilo_ejecucion, NULL, worker_ejecucion_cpu, datos_ejecucion);
         pthread_detach(hilo_ejecucion);
-        
     }
 
     return NULL;
 }
+
 bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *cpu)
 {
     int motivo = recibir_operacion(cpu->fd);
@@ -290,7 +326,7 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
         log_error(scheduler->logger, "## CPU %d se desconecto", cpu->id);
 
         pthread_mutex_lock(&scheduler->mutex_compactacion);
-        bool es_por_compactacion = scheduler->compactando;
+        bool desalojo_forzado = scheduler->compactando || scheduler->finalizando_por_bsod; // CAMBIO
         pthread_mutex_unlock(&scheduler->mutex_compactacion);
 
         t_estado estado_anterior = pcb->estado;
@@ -307,7 +343,7 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
 
         sem_post(&scheduler->sem_ready);
 
-        if (es_por_compactacion)
+        if (desalojo_forzado) // CAMBIO
         {
             pthread_mutex_lock(&scheduler->mutex_compactacion);
             scheduler->cpus_pendientes_desalojo--;
@@ -399,7 +435,10 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
     {
         pthread_mutex_lock(&scheduler->mutex_compactacion);
         bool es_por_compactacion = scheduler->compactando;
+        bool es_por_bsod = scheduler->finalizando_por_bsod; // NUEVO
         pthread_mutex_unlock(&scheduler->mutex_compactacion);
+
+        bool desalojo_forzado = es_por_compactacion || es_por_bsod; // NUEVO
 
         pthread_mutex_lock(&scheduler->mutex_cpus);                     // NUEVO
         bool es_por_prioridad = cpu->desalojo_por_prioridad_pendiente;  // NUEVO
@@ -410,7 +449,11 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
         t_estado estado_anterior = pcb->estado;
         pcb->estado = READY;
 
-        if (es_por_compactacion)
+        if (es_por_bsod) // NUEVO
+        {
+            log_info(scheduler->logger, "## (%u) - Desalojado por BSOD", pcb->pid);
+        }
+        else if (es_por_compactacion)
         {
             log_info(scheduler->logger, "## (%u) - Desalojado por compactacion", pcb->pid);
         }
@@ -429,7 +472,7 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
                  pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
 
         pthread_mutex_lock(&scheduler->mutex_ready);
-        if (es_por_compactacion)
+        if (desalojo_forzado)
         {
             // CAMBIO: ahora respeta el algoritmo (CMN usa colas_ready, no scheduler->listo)
             t_queue *cola_destino = (strcmp(scheduler->algoritmo, "CMN") == 0)
@@ -445,7 +488,7 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
 
         sem_post(&scheduler->sem_ready);
 
-        if (es_por_compactacion)
+        if (desalojo_forzado) 
         {
             pthread_mutex_lock(&scheduler->mutex_compactacion);
             scheduler->cpus_pendientes_desalojo--;
@@ -536,17 +579,19 @@ void *controlar_fin_quantum(void *arg)
     pthread_mutex_lock(&scheduler->mutex_cpus);
 
     // Sólo interrumpo si esa CPU sigue ocupada con la MISMA ejecución
-    // que arrancó este timer. Si el token cambió (porque el proceso ya
-    // terminó/bloqueó antes y la CPU pasó a ejecutar otra cosa), no hago nada.
+    // que arrancó este timer. El chequeo y el send() quedan bajo el
+    // MISMO lock: así ningún otro hilo puede cambiar ocupada/token/pcb_actual
+    // entre que confirmamos que sigue vigente y que efectivamente mandamos
+    // la interrupción.
     bool sigue_vigente = cpu->ocupada && (cpu->token_ejecucion == mi_token);
-
-    pthread_mutex_unlock(&scheduler->mutex_cpus);
 
     if (sigue_vigente)
     {
-        int interrupcion = INTERRUPCION; // el op_code que agregaste en el punto a)
+        int interrupcion = INTERRUPCION;
         send(cpu->fd, &interrupcion, sizeof(int), 0);
     }
+
+    pthread_mutex_unlock(&scheduler->mutex_cpus);
 
     return NULL;
 }
@@ -945,7 +990,8 @@ void registrar_cpu(t_scheduler *scheduler, int fd, int32_t id)
     sem_post(&scheduler->sem_cpu_libre);
 }
 
-t_cpu_conectada *obtener_cpu_libre(t_scheduler *scheduler)
+
+t_cpu_conectada *asignar_pcb_a_cpu_libre(t_scheduler *scheduler, t_pcb *pcb)
 {
     pthread_mutex_lock(&scheduler->mutex_cpus);
 
@@ -957,17 +1003,22 @@ t_cpu_conectada *obtener_cpu_libre(t_scheduler *scheduler)
 
         if (!actual->ocupada)
         {
-            actual->ocupada = true;
             cpu_libre = actual;
             break;
         }
+    }
+
+    if (cpu_libre != NULL)
+    {
+        cpu_libre->ocupada = true;
+        cpu_libre->pcb_actual = pcb;
+        cpu_libre->token_ejecucion++;
     }
 
     pthread_mutex_unlock(&scheduler->mutex_cpus);
 
     return cpu_libre;
 }
-
 void liberar_cpu(t_scheduler *scheduler, t_cpu_conectada *cpu)
 {
     pthread_mutex_lock(&scheduler->mutex_cpus);

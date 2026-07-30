@@ -90,7 +90,7 @@ int obtener_socket_stick(
 
         return -1;
     }
-    if (list_is_empty(sticks)) //por las dudas
+    if (list_is_empty(sticks)) // por las dudas
     {
         log_error(
             logger,
@@ -187,7 +187,6 @@ int obtener_socket_stick(
     list_destroy_and_destroy_elements(sticks, free);
     return nuevo_socket;
 }
-
 
 bool leer_memoria_fisica(
     int socket_km,
@@ -432,9 +431,9 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_list **conexiones
             log_info(logger, "## PID: %u - Ejecutando: MOV_IN - %s", pid, tokens[1]);
 
             /*
-            * MOV_IN recibe solamente el registro destino.
-            * La dirección lógica está almacenada en SI.
-            */
+             * MOV_IN recibe solamente el registro destino.
+             * La dirección lógica está almacenada en SI.
+             */
             uint32_t dir_logica = registros->SI;
             int tamanio_a_leer = obtener_tamanio_registro(tokens[1]);
 
@@ -444,9 +443,9 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_list **conexiones
 
             // Validación contra la tabla de segmentos del proceso
             t_segmento *seg =
-            buscar_segmento_por_id(
-                tabla_segmentos,
-                num_segmento);
+                buscar_segmento_por_id(
+                    tabla_segmentos,
+                    num_segmento);
             if (seg == NULL || (desplazamiento + tamanio_a_leer) > seg->limite)
             {
                 log_error(logger, "## PID: %u - Error: Segmentation Fault (Segmento: %u, Offset: %u)", pid, num_segmento, desplazamiento);
@@ -485,17 +484,17 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_list **conexiones
                 pid,
                 dir_fisica,
                 valor_leido);
-        }            
+        }
         break;
-        
+
         case MOV_OUT: // MOV_OUT Dirección_Lógica Registro
         {
-            log_info( logger, "## PID: %u - Ejecutando: MOV_OUT - %s", pid, tokens[1]);
+            log_info(logger, "## PID: %u - Ejecutando: MOV_OUT - %s", pid, tokens[1]);
 
             /*
-            * MOV_OUT recibe solamente el registro de datos.
-            * La dirección lógica está almacenada en DI.
-            */
+             * MOV_OUT recibe solamente el registro de datos.
+             * La dirección lógica está almacenada en DI.
+             */
             uint32_t dir_logica = registros->DI;
             uint32_t valor_registro = obtener_valor_registro(registros, tokens[1]);
             int tamanio_a_escribir = obtener_tamanio_registro(tokens[1]);
@@ -505,9 +504,9 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_list **conexiones
 
             // Validación contra la tabla de segmentos del proceso
             t_segmento *seg =
-    buscar_segmento_por_id(
-        tabla_segmentos,
-        num_segmento);
+                buscar_segmento_por_id(
+                    tabla_segmentos,
+                    num_segmento);
             if (seg == NULL || (desplazamiento + tamanio_a_escribir) > seg->limite)
             {
                 log_error(logger, "## PID: %u - Error: Segmentation Fault (Segmento: %u, Offset: %u)", pid, num_segmento, desplazamiento);
@@ -555,16 +554,16 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_list **conexiones
             uint32_t num_seg_si = registros->SI / tam_max_segmento;
             uint32_t desp_si = registros->SI % tam_max_segmento;
             t_segmento *seg_si =
-            buscar_segmento_por_id(
-                tabla_segmentos,
-                num_seg_si);
+                buscar_segmento_por_id(
+                    tabla_segmentos,
+                    num_seg_si);
 
             uint32_t num_seg_di = registros->DI / tam_max_segmento;
             uint32_t desp_di = registros->DI % tam_max_segmento;
             t_segmento *seg_di =
-            buscar_segmento_por_id(
-                tabla_segmentos,
-                num_seg_di);
+                buscar_segmento_por_id(
+                    tabla_segmentos,
+                    num_seg_di);
 
             if (seg_si == NULL || (desp_si + tamanio_copia) > seg_si->limite ||
                 seg_di == NULL || (desp_di + tamanio_copia) > seg_di->limite)
@@ -690,254 +689,256 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_list **conexiones
             break;
 
         default:
-            log_error(logger, "Instrucción no reconocida.");
+            log_error(logger, "## PID: %u - Instrucción no reconocida: %s", pid, tokens[0]);
+            registros->PC++; 
+            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT, 0, 0);
             esta_activo = false;
             break;
+            //--------------- FIN DEL CICLO ---------------//
+            if (!salto_realizado && esta_activo)
+            {
+                registros->PC++;
+            }
+            // Limpieza de memoria de la instrucción actual
+            free(instruccion);
+            string_array_destroy(tokens);
         }
-        //--------------- FIN DEL CICLO ---------------//
-        if (!salto_realizado && esta_activo)
+    }
+}
+
+    //-------------------Filtro de instrucciones---------------------//
+    t_instrucciones filtrar_instruccion(char *texto_instruccion)
+    {
+        if (strcmp(texto_instruccion, "SET") == 0)
+            return SET;
+        if (strcmp(texto_instruccion, "SUM") == 0)
+            return SUM;
+        if (strcmp(texto_instruccion, "SUB") == 0)
+            return SUB;
+        if (strcmp(texto_instruccion, "JNZ") == 0)
+            return JNZ;
+        if (strcmp(texto_instruccion, "SLEEP") == 0)
+            return SLEEP;
+        if (strcmp(texto_instruccion, "STDIN") == 0)
+            return STDIN;
+        if (strcmp(texto_instruccion, "STDOUT") == 0)
+            return STDOUT;
+        if (strcmp(texto_instruccion, "MOV_IN") == 0)
+            return MOV_IN;
+        if (strcmp(texto_instruccion, "MOV_OUT") == 0)
+            return MOV_OUT;
+        if (strcmp(texto_instruccion, "EXIT") == 0)
+            return EXIT;
+        if (strcmp(texto_instruccion, "NOOP") == 0)
+            return NOOP;
+        if (strcmp(texto_instruccion, "COPY_MEM") == 0)
+            return COPY_MEM;
+        if (strcmp(texto_instruccion, "MUTEX_CREATE") == 0)
+            return MUTEX_CREATE;
+        if (strcmp(texto_instruccion, "MUTEX_LOCK") == 0)
+            return MUTEX_LOCK;
+        if (strcmp(texto_instruccion, "MUTEX_UNLOCK") == 0)
+            return MUTEX_UNLOCK;
+        if (strcmp(texto_instruccion, "MEM_ALLOC") == 0)
+            return MEM_ALLOC;
+        if (strcmp(texto_instruccion, "MEM_FREE") == 0)
+            return MEM_FREE;
+        if (strcmp(texto_instruccion, "INIT_PROC") == 0)
+            return INIT_PROC;
+        return UNKNOWN;
+    }
+
+    //---------------Función de solicitud de instrucciones---------------------//
+    char *solicitar_instruccion(int socket_memoria, uint32_t pid, uint32_t PC)
+    {
+        // Creación de paquete con código FETCH
+        t_paquete *paquete = crear_paquete(FETCH);
+
+        // Agregado de PID y registro PC
+        agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &PC, sizeof(uint32_t));
+
+        // Envío y liberación de memoria
+        enviar_paquete(paquete, socket_memoria);
+        eliminar_paquete(paquete);
+
+        // Recepción de la respuesta
+        char *instruccion = recibir_instruccion(socket_memoria);
+        return instruccion;
+    }
+
+    //----------------Función de recepción de instrucciones---------------------//
+    char *recibir_instruccion(int socket_memoria)
+    {
+        // El Kernel Memory debería enviar primero un entero de 32 bits con la longitud y luego el texto.
+
+        // Recibir tamaño de instrucción
+        // MSG_WAITALL asegura que recibimos los 4 bytes del uint32_t
+        uint32_t tamanio;
+        int bytes_recibidos = recv(socket_memoria, &tamanio, sizeof(uint32_t), MSG_WAITALL);
+        if (bytes_recibidos <= 0)
         {
-            registros->PC++;
+            return NULL;
         }
-        // Limpieza de memoria de la instrucción actual
-        free(instruccion);
-        string_array_destroy(tokens);
+
+        // Reserva de memoria para el texto
+        char *buffer = malloc(tamanio + 1);
+        if (buffer == NULL)
+        {
+            return NULL;
+        }
+
+        // Recibir el texto
+        recv(socket_memoria, buffer, tamanio, MSG_WAITALL);
+        buffer[tamanio] = '\0';
+        return buffer;
     }
-}
 
-//-------------------Filtro de instrucciones---------------------//
-t_instrucciones filtrar_instruccion(char *texto_instruccion)
-{
-    if (strcmp(texto_instruccion, "SET") == 0)
-        return SET;
-    if (strcmp(texto_instruccion, "SUM") == 0)
-        return SUM;
-    if (strcmp(texto_instruccion, "SUB") == 0)
-        return SUB;
-    if (strcmp(texto_instruccion, "JNZ") == 0)
-        return JNZ;
-    if (strcmp(texto_instruccion, "SLEEP") == 0)
-        return SLEEP;
-    if (strcmp(texto_instruccion, "STDIN") == 0)
-        return STDIN;
-    if (strcmp(texto_instruccion, "STDOUT") == 0)
-        return STDOUT;
-    if (strcmp(texto_instruccion, "MOV_IN") == 0)
-        return MOV_IN;
-    if (strcmp(texto_instruccion, "MOV_OUT") == 0)
-        return MOV_OUT;
-    if (strcmp(texto_instruccion, "EXIT") == 0)
-        return EXIT;
-    if (strcmp(texto_instruccion, "NOOP") == 0)
-        return NOOP;
-    if (strcmp(texto_instruccion, "COPY_MEM") == 0)
-        return COPY_MEM;
-    if (strcmp(texto_instruccion, "MUTEX_CREATE") == 0)
-        return MUTEX_CREATE;
-    if (strcmp(texto_instruccion, "MUTEX_LOCK") == 0)
-        return MUTEX_LOCK;
-    if (strcmp(texto_instruccion, "MUTEX_UNLOCK") == 0)
-        return MUTEX_UNLOCK;
-    if (strcmp(texto_instruccion, "MEM_ALLOC") == 0)
-        return MEM_ALLOC;
-    if (strcmp(texto_instruccion, "MEM_FREE") == 0)
-        return MEM_FREE;
-    if (strcmp(texto_instruccion, "INIT_PROC") == 0)
-        return INIT_PROC;
-    return UNKNOWN;
-}
-
-//---------------Función de solicitud de instrucciones---------------------//
-char *solicitar_instruccion(int socket_memoria, uint32_t pid, uint32_t PC)
-{
-    // Creación de paquete con código FETCH
-    t_paquete *paquete = crear_paquete(FETCH);
-
-    // Agregado de PID y registro PC
-    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &PC, sizeof(uint32_t));
-
-    // Envío y liberación de memoria
-    enviar_paquete(paquete, socket_memoria);
-    eliminar_paquete(paquete);
-
-    // Recepción de la respuesta
-    char *instruccion = recibir_instruccion(socket_memoria);
-    return instruccion;
-}
-
-//----------------Función de recepción de instrucciones---------------------//
-char *recibir_instruccion(int socket_memoria)
-{
-    // El Kernel Memory debería enviar primero un entero de 32 bits con la longitud y luego el texto.
-
-    // Recibir tamaño de instrucción
-    // MSG_WAITALL asegura que recibimos los 4 bytes del uint32_t
-    uint32_t tamanio;
-    int bytes_recibidos = recv(socket_memoria, &tamanio, sizeof(uint32_t), MSG_WAITALL);
-    if (bytes_recibidos <= 0)
+    //----------------Funciones referentes a los registros---------------------//
+    int obtener_tamanio_registro(char *nombre_registro)
     {
-        return NULL;
+        if (strcmp(nombre_registro, "AX") == 0 || strcmp(nombre_registro, "BX") == 0 ||
+            strcmp(nombre_registro, "CX") == 0 || strcmp(nombre_registro, "DX") == 0)
+        {
+            return sizeof(uint8_t);
+        }
+        // Todos los demás registros (PC, EAX, EBX, ECX, EDX, SI, DI) son de 32 bits
+        return sizeof(uint32_t);
     }
 
-    // Reserva de memoria para el texto
-    char *buffer = malloc(tamanio + 1);
-    if (buffer == NULL)
+    uint32_t obtener_valor_registro(t_registros * registros, char *nombre_registro)
     {
-        return NULL;
+
+        // Registros de 8 bits (Casteamos a uint32_t para que la función sea uniforme)
+        if (strcmp(nombre_registro, "AX") == 0)
+            return (uint32_t)registros->AX;
+        if (strcmp(nombre_registro, "BX") == 0)
+            return (uint32_t)registros->BX;
+        if (strcmp(nombre_registro, "CX") == 0)
+            return (uint32_t)registros->CX;
+        if (strcmp(nombre_registro, "DX") == 0)
+            return (uint32_t)registros->DX;
+
+        // Registros de 32 bits
+        if (strcmp(nombre_registro, "EAX") == 0)
+            return registros->EAX;
+        if (strcmp(nombre_registro, "EBX") == 0)
+            return registros->EBX;
+        if (strcmp(nombre_registro, "ECX") == 0)
+            return registros->ECX;
+        if (strcmp(nombre_registro, "EDX") == 0)
+            return registros->EDX;
+        if (strcmp(nombre_registro, "SI") == 0)
+            return registros->SI;
+        if (strcmp(nombre_registro, "DI") == 0)
+            return registros->DI;
+        if (strcmp(nombre_registro, "PC") == 0)
+            return registros->PC;
+
+        return 0;
     }
 
-    // Recibir el texto
-    recv(socket_memoria, buffer, tamanio, MSG_WAITALL);
-    buffer[tamanio] = '\0';
-    return buffer;
-}
-
-//----------------Funciones referentes a los registros---------------------//
-int obtener_tamanio_registro(char *nombre_registro)
-{
-    if (strcmp(nombre_registro, "AX") == 0 || strcmp(nombre_registro, "BX") == 0 ||
-        strcmp(nombre_registro, "CX") == 0 || strcmp(nombre_registro, "DX") == 0)
+    void asignar_valor_registro(t_registros * registros, char *nombre_registro, uint32_t valor)
     {
-        return sizeof(uint8_t);
+        // Registros de 8 bits
+        if (strcmp(nombre_registro, "AX") == 0)
+            registros->AX = (uint8_t)valor;
+        else if (strcmp(nombre_registro, "BX") == 0)
+            registros->BX = (uint8_t)valor;
+        else if (strcmp(nombre_registro, "CX") == 0)
+            registros->CX = (uint8_t)valor;
+        else if (strcmp(nombre_registro, "DX") == 0)
+            registros->DX = (uint8_t)valor;
+
+        // Registros de 32 bits
+        else if (strcmp(nombre_registro, "EAX") == 0)
+            registros->EAX = valor;
+        else if (strcmp(nombre_registro, "EBX") == 0)
+            registros->EBX = valor;
+        else if (strcmp(nombre_registro, "ECX") == 0)
+            registros->ECX = valor;
+        else if (strcmp(nombre_registro, "EDX") == 0)
+            registros->EDX = valor;
+        else if (strcmp(nombre_registro, "SI") == 0)
+            registros->SI = valor;
+        else if (strcmp(nombre_registro, "DI") == 0)
+            registros->DI = valor;
+        else if (strcmp(nombre_registro, "PC") == 0)
+            registros->PC = valor;
     }
-    // Todos los demás registros (PC, EAX, EBX, ECX, EDX, SI, DI) son de 32 bits
-    return sizeof(uint32_t);
-}
 
-uint32_t obtener_valor_registro(t_registros *registros, char *nombre_registro)
-{
-
-    // Registros de 8 bits (Casteamos a uint32_t para que la función sea uniforme)
-    if (strcmp(nombre_registro, "AX") == 0)
-        return (uint32_t)registros->AX;
-    if (strcmp(nombre_registro, "BX") == 0)
-        return (uint32_t)registros->BX;
-    if (strcmp(nombre_registro, "CX") == 0)
-        return (uint32_t)registros->CX;
-    if (strcmp(nombre_registro, "DX") == 0)
-        return (uint32_t)registros->DX;
-
-    // Registros de 32 bits
-    if (strcmp(nombre_registro, "EAX") == 0)
-        return registros->EAX;
-    if (strcmp(nombre_registro, "EBX") == 0)
-        return registros->EBX;
-    if (strcmp(nombre_registro, "ECX") == 0)
-        return registros->ECX;
-    if (strcmp(nombre_registro, "EDX") == 0)
-        return registros->EDX;
-    if (strcmp(nombre_registro, "SI") == 0)
-        return registros->SI;
-    if (strcmp(nombre_registro, "DI") == 0)
-        return registros->DI;
-    if (strcmp(nombre_registro, "PC") == 0)
-        return registros->PC;
-
-    return 0;
-}
-
-void asignar_valor_registro(t_registros *registros, char *nombre_registro, uint32_t valor)
-{
-    // Registros de 8 bits
-    if (strcmp(nombre_registro, "AX") == 0)
-        registros->AX = (uint8_t)valor;
-    else if (strcmp(nombre_registro, "BX") == 0)
-        registros->BX = (uint8_t)valor;
-    else if (strcmp(nombre_registro, "CX") == 0)
-        registros->CX = (uint8_t)valor;
-    else if (strcmp(nombre_registro, "DX") == 0)
-        registros->DX = (uint8_t)valor;
-
-    // Registros de 32 bits
-    else if (strcmp(nombre_registro, "EAX") == 0)
-        registros->EAX = valor;
-    else if (strcmp(nombre_registro, "EBX") == 0)
-        registros->EBX = valor;
-    else if (strcmp(nombre_registro, "ECX") == 0)
-        registros->ECX = valor;
-    else if (strcmp(nombre_registro, "EDX") == 0)
-        registros->EDX = valor;
-    else if (strcmp(nombre_registro, "SI") == 0)
-        registros->SI = valor;
-    else if (strcmp(nombre_registro, "DI") == 0)
-        registros->DI = valor;
-    else if (strcmp(nombre_registro, "PC") == 0)
-        registros->PC = valor;
-}
-
-//------------------- Devolución de contexto a KS -------------------//
-void devolver_contexto_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, int8_t motivo, uint32_t direccion_logica, uint32_t tamanio_o_tiempo)
-{
-    t_paquete *paquete = crear_paquete((op_code)motivo);
-    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &direccion_logica, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &tamanio_o_tiempo, sizeof(uint32_t));
-    agregar_a_paquete(paquete, registros, sizeof(t_registros));
-    enviar_paquete(paquete, socket_kernel);
-    eliminar_paquete(paquete);
-}
-// ORDEN para KS: Motivo, PID, extra, registros
-
-void devolver_contexto_con_string_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, int8_t motivo, char *string_extra)
-{
-    uint32_t tam_string = strlen(string_extra) + 1;
-    t_paquete *paquete = crear_paquete((op_code)motivo);
-    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &tam_string, sizeof(uint32_t));
-    agregar_a_paquete(paquete, string_extra, tam_string);
-    agregar_a_paquete(paquete, registros, sizeof(t_registros));
-    enviar_paquete(paquete, socket_kernel);
-    eliminar_paquete(paquete);
-}
-void devolver_contexto_init_proc_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, char *archivo, uint32_t prioridad)
-{
-    uint32_t tam_string = strlen(archivo) + 1;
-    t_paquete *paquete = crear_paquete(DESALOJO_INIT_PROC);
-    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
-    agregar_a_paquete(paquete, &tam_string, sizeof(uint32_t));
-    agregar_a_paquete(paquete, archivo, tam_string);
-    agregar_a_paquete(paquete, &prioridad, sizeof(uint32_t));
-    agregar_a_paquete(paquete, registros, sizeof(t_registros));
-    enviar_paquete(paquete, socket_kernel);
-    eliminar_paquete(paquete);
-}
-void solicitar_contexto_memoria(int socket_memoria, uint32_t pid, t_list *tabla_segmentos, t_log *logger)
-{
-    // Pedido: op CARGAR_CONTEXTO + PID, va envuelto en paquete
-    t_paquete *paquete = crear_paquete(CARGAR_CONTEXTO);
-    agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
-    enviar_paquete(paquete, socket_memoria);
-    eliminar_paquete(paquete);
-
-    // Respuesta: cruda, sin paquete
-    int8_t resp;
-    if (recv(socket_memoria, &resp, sizeof(int8_t), MSG_WAITALL) <= 0)
+    //------------------- Devolución de contexto a KS -------------------//
+    void devolver_contexto_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, int8_t motivo, uint32_t direccion_logica, uint32_t tamanio_o_tiempo)
     {
-        log_error(logger, "## PID: %u - Se perdió la conexión con Kernel Memory al pedir contexto", pid);
-        return;
+        t_paquete *paquete = crear_paquete((op_code)motivo);
+        agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &direccion_logica, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &tamanio_o_tiempo, sizeof(uint32_t));
+        agregar_a_paquete(paquete, registros, sizeof(t_registros));
+        enviar_paquete(paquete, socket_kernel);
+        eliminar_paquete(paquete);
     }
+    // ORDEN para KS: Motivo, PID, extra, registros
 
-    if (resp != RESP_OK)
+    void devolver_contexto_con_string_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, int8_t motivo, char *string_extra)
     {
-        log_error(logger, "## PID: %u - Kernel Memory no pudo enviar el contexto", pid);
-        return;
+        uint32_t tam_string = strlen(string_extra) + 1;
+        t_paquete *paquete = crear_paquete((op_code)motivo);
+        agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &tam_string, sizeof(uint32_t));
+        agregar_a_paquete(paquete, string_extra, tam_string);
+        agregar_a_paquete(paquete, registros, sizeof(t_registros));
+        enviar_paquete(paquete, socket_kernel);
+        eliminar_paquete(paquete);
     }
-
-    // Registros (los descartamos: ya los tenemos por DESPACHAR_PROCESO del Kernel Scheduler)
-    t_registros registros_km;
-    recv(socket_memoria, &registros_km, sizeof(t_registros), MSG_WAITALL);
-
-    // Cantidad de segmentos
-    uint32_t cant_segs;
-    recv(socket_memoria, &cant_segs, sizeof(uint32_t), MSG_WAITALL);
-
-    for (uint32_t i = 0; i < cant_segs; i++)
+    void devolver_contexto_init_proc_al_kernel(int socket_kernel, uint32_t pid, t_registros *registros, char *archivo, uint32_t prioridad)
     {
-        t_segmento *seg = malloc(sizeof(t_segmento));
-        recv(socket_memoria, seg, sizeof(t_segmento), MSG_WAITALL);
-        list_add(tabla_segmentos, seg);
+        uint32_t tam_string = strlen(archivo) + 1;
+        t_paquete *paquete = crear_paquete(DESALOJO_INIT_PROC);
+        agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+        agregar_a_paquete(paquete, &tam_string, sizeof(uint32_t));
+        agregar_a_paquete(paquete, archivo, tam_string);
+        agregar_a_paquete(paquete, &prioridad, sizeof(uint32_t));
+        agregar_a_paquete(paquete, registros, sizeof(t_registros));
+        enviar_paquete(paquete, socket_kernel);
+        eliminar_paquete(paquete);
     }
+    void solicitar_contexto_memoria(int socket_memoria, uint32_t pid, t_list *tabla_segmentos, t_log *logger)
+    {
+        // Pedido: op CARGAR_CONTEXTO + PID, va envuelto en paquete
+        t_paquete *paquete = crear_paquete(CARGAR_CONTEXTO);
+        agregar_a_paquete(paquete, &pid, sizeof(uint32_t));
+        enviar_paquete(paquete, socket_memoria);
+        eliminar_paquete(paquete);
 
-    log_info(logger, "## PID: %u - Contexto recibido: %u segmentos", pid, cant_segs);
-}
+        // Respuesta: cruda, sin paquete
+        int8_t resp;
+        if (recv(socket_memoria, &resp, sizeof(int8_t), MSG_WAITALL) <= 0)
+        {
+            log_error(logger, "## PID: %u - Se perdió la conexión con Kernel Memory al pedir contexto", pid);
+            return;
+        }
+
+        if (resp != RESP_OK)
+        {
+            log_error(logger, "## PID: %u - Kernel Memory no pudo enviar el contexto", pid);
+            return;
+        }
+
+        // Registros (los descartamos: ya los tenemos por DESPACHAR_PROCESO del Kernel Scheduler)
+        t_registros registros_km;
+        recv(socket_memoria, &registros_km, sizeof(t_registros), MSG_WAITALL);
+
+        // Cantidad de segmentos
+        uint32_t cant_segs;
+        recv(socket_memoria, &cant_segs, sizeof(uint32_t), MSG_WAITALL);
+
+        for (uint32_t i = 0; i < cant_segs; i++)
+        {
+            t_segmento *seg = malloc(sizeof(t_segmento));
+            recv(socket_memoria, seg, sizeof(t_segmento), MSG_WAITALL);
+            list_add(tabla_segmentos, seg);
+        }
+
+        log_info(logger, "## PID: %u - Contexto recibido: %u segmentos", pid, cant_segs);
+    }
