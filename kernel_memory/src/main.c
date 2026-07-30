@@ -9,6 +9,14 @@ typedef struct
     uint32_t nueva_base;
 } t_movimiento_compactacion;
 
+static bool segmento_base_menor(void *a, void *b)
+{
+    t_segmento *segmento_a = (t_segmento *)a;
+    t_segmento *segmento_b = (t_segmento *)b;
+
+    return segmento_a->base < segmento_b->base;
+}
+
 // variables lgobales
 t_list *lista_procesos;
 t_list *lista_huecos;
@@ -282,6 +290,12 @@ void op_create_segment(t_list *valores, int fd, t_log *logger)
             * Primera etapa:
             * leer y respaldar todos los segmentos antes de escribir.
             */
+            /*
+            * La compactacion debe conservar el orden físico anterior.
+            * Primero reunimos todos los segmentos y los ordenamos por base.
+            */
+            t_list *segmentos_ordenados = list_create();
+
             for (int i = 0; i < list_size(lista_procesos); i++)
             {
                 t_proceso_km *proc = list_get(lista_procesos, i);
@@ -289,27 +303,49 @@ void op_create_segment(t_list *valores, int fd, t_log *logger)
                 for (int j = 0; j < list_size(proc->tabla_segmentos); j++)
                 {
                     t_segmento *seg = list_get(proc->tabla_segmentos, j);
+                    list_add(segmentos_ordenados, seg);
+                }
+            }
 
-                    t_movimiento_compactacion *movimiento = malloc(sizeof(t_movimiento_compactacion));
-                    movimiento->segmento = seg;
-                    movimiento->nueva_base = cursor;
-                    movimiento->datos = leer_de_sticks(seg->base, seg->limite, logger);
+            list_sort(segmentos_ordenados, segmento_base_menor);
 
-                    if (movimiento->datos == NULL)
-                    {
-                        log_error(logger, "Compactacion: fallo al respaldar el segmento %u", seg->id_segmento);
-                        free(movimiento);
-                        error_compactacion = true;
-                        break;
-                    }
+            /*
+            * Respaldamos los segmentos siguiendo su orden físico.
+            */
+            for (int i = 0; i < list_size(segmentos_ordenados); i++)
+            {
+                t_segmento *seg = list_get(segmentos_ordenados, i);
 
-                    list_add(movimientos, movimiento);
-                    cursor += seg->limite;
+                t_movimiento_compactacion *movimiento =
+                    malloc(sizeof(t_movimiento_compactacion));
+
+                movimiento->segmento = seg;
+                movimiento->nueva_base = cursor;
+                movimiento->datos =
+                    leer_de_sticks(seg->base, seg->limite, logger);
+
+                if (movimiento->datos == NULL)
+                {
+                    log_error(
+                        logger,
+                        "Compactacion: fallo al respaldar el segmento %u",
+                        seg->id_segmento
+                    );
+
+                    free(movimiento);
+                    error_compactacion = true;
+                    break;
                 }
 
-                if (error_compactacion)
-                    break;
+                list_add(movimientos, movimiento);
+                cursor += seg->limite;
             }
+
+            /*
+            * Sólo destruimos la lista auxiliar.
+            * Sus elementos pertenecen a las tablas de segmentos.
+            */
+            list_destroy(segmentos_ordenados);
 
             /*
             * Si falló alguna lectura, se aborta sin modificar las bases

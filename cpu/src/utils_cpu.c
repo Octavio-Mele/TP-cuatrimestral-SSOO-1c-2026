@@ -689,22 +689,39 @@ void ejecutar_proceso(int socket_memoria, int socket_kernel, t_list **conexiones
             break;
 
         default:
-            log_error(logger, "## PID: %u - Instrucción no reconocida: %s", pid, tokens[0]);
-            registros->PC++; 
-            devolver_contexto_al_kernel(socket_kernel, pid, registros, DESALOJO_SEG_FAULT, 0, 0);
+            log_error(
+                logger,
+                "## PID: %u - Instrucción no reconocida: %s",
+                pid,
+                tokens[0]
+            );
+
+            registros->PC++;
+            devolver_contexto_al_kernel(
+                socket_kernel,
+                pid,
+                registros,
+                DESALOJO_SEG_FAULT,
+                0,
+                0
+            );
+
             esta_activo = false;
             break;
-            //--------------- FIN DEL CICLO ---------------//
-            if (!salto_realizado && esta_activo)
-            {
-                registros->PC++;
-            }
-            // Limpieza de memoria de la instrucción actual
-            free(instruccion);
-            string_array_destroy(tokens);
+        }
+
+        // Las syscalls ya incrementaron el PC antes de abandonar la CPU.
+        // Las instrucciones normales avanzan acá.
+        if (!salto_realizado && esta_activo)
+        {
+            registros->PC++;
+        }
+
+        free(instruccion);
+        string_array_destroy(tokens);
         }
     }
-}
+
 
     //-------------------Filtro de instrucciones---------------------//
     t_instrucciones filtrar_instruccion(char *texto_instruccion)
