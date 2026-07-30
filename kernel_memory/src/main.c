@@ -2,6 +2,20 @@
 #include <swap.h>
 #include <commons/collections/list.h>
 #include "utils_km.h"
+typedef struct
+{
+    t_segmento *segmento;
+    void *datos;
+    uint32_t nueva_base;
+} t_movimiento_compactacion;
+
+static bool segmento_base_menor(void *a, void *b)
+{
+    t_segmento *segmento_a = (t_segmento *)a;
+    t_segmento *segmento_b = (t_segmento *)b;
+
+    return segmento_a->base < segmento_b->base;
+}
 
 // variables lgobales
 t_list *lista_procesos;
@@ -269,36 +283,126 @@ void op_create_segment(t_list *valores, int fd, t_log *logger)
             pthread_mutex_lock(&mutex_huecos);
 
             uint32_t cursor = 0;
-            // Limpiar lista de huecos (se reconstruirá)
-            list_destroy_and_destroy_elements(lista_huecos, free);
-            lista_huecos = list_create();
+            bool error_compactacion = false;
+            t_list *movimientos = list_create();
 
-            // Mover cada segmento de cada proceso al inicio
+            /*
+            * Primera etapa:
+            * leer y respaldar todos los segmentos antes de escribir.
+            */
+            /*
+            * La compactacion debe conservar el orden físico anterior.
+            * Primero reunimos todos los segmentos y los ordenamos por base.
+            */
+            t_list *segmentos_ordenados = list_create();
+
             for (int i = 0; i < list_size(lista_procesos); i++)
             {
                 t_proceso_km *proc = list_get(lista_procesos, i);
+
                 for (int j = 0; j < list_size(proc->tabla_segmentos); j++)
                 {
                     t_segmento *seg = list_get(proc->tabla_segmentos, j);
-                    if (seg->base != cursor)
-                    {
-                        // Leer datos del segmento desde los sticks
-                        uint8_t *datos = leer_de_sticks(seg->base, seg->limite, logger);
-                        if (!datos)
-                        {
-                            log_error(logger,
-                                      "Compactacion: fallo al leer segmento %u del PID en compactacion",
-                                      seg->id_segmento);
-                            continue;
-                        }
-                        // Escribir en nueva posición
-                        escribir_en_sticks(cursor, datos, seg->limite, logger);
-                        free(datos);
-                        seg->base = cursor;
-                    }
-                    cursor += seg->limite;
+                    list_add(segmentos_ordenados, seg);
                 }
             }
+
+            list_sort(segmentos_ordenados, segmento_base_menor);
+
+            /*
+            * Respaldamos los segmentos siguiendo su orden físico.
+            */
+            for (int i = 0; i < list_size(segmentos_ordenados); i++)
+            {
+                t_segmento *seg = list_get(segmentos_ordenados, i);
+
+                t_movimiento_compactacion *movimiento =
+                    malloc(sizeof(t_movimiento_compactacion));
+
+                movimiento->segmento = seg;
+                movimiento->nueva_base = cursor;
+                movimiento->datos =
+                    leer_de_sticks(seg->base, seg->limite, logger);
+
+                if (movimiento->datos == NULL)
+                {
+                    log_error(
+                        logger,
+                        "Compactacion: fallo al respaldar el segmento %u",
+                        seg->id_segmento
+                    );
+
+                    free(movimiento);
+                    error_compactacion = true;
+                    break;
+                }
+
+                list_add(movimientos, movimiento);
+                cursor += seg->limite;
+            }
+
+            /*
+            * Sólo destruimos la lista auxiliar.
+            * Sus elementos pertenecen a las tablas de segmentos.
+            */
+            list_destroy(segmentos_ordenados);
+
+            /*
+            * Si falló alguna lectura, se aborta sin modificar las bases
+            * ni sobrescribir la memoria.
+            */
+            if (error_compactacion)
+            {
+                for (int i = 0; i < list_size(movimientos); i++)
+                {
+                    t_movimiento_compactacion *movimiento = list_get(movimientos, i);
+                    free(movimiento->datos);
+                    free(movimiento);
+                }
+
+                list_destroy(movimientos);
+
+                pthread_mutex_unlock(&mutex_huecos);
+                pthread_mutex_unlock(&mutex_procesos);
+
+                int8_t respuesta = RESP_ERR;
+                send(fd, &respuesta, sizeof(int8_t), 0);
+                return;
+            }
+
+            /*
+            * Segunda etapa:
+            * todos los datos ya están respaldados, así que ahora se
+            * pueden escribir sin pisar segmentos todavía no leídos.
+            */
+            for (int i = 0; i < list_size(movimientos); i++)
+            {
+                t_movimiento_compactacion *movimiento = list_get(movimientos, i);
+
+                if (movimiento->segmento->base != movimiento->nueva_base)
+                {
+                    escribir_en_sticks(movimiento->nueva_base, movimiento->datos, movimiento->segmento->limite, logger);
+                    movimiento->segmento->base = movimiento->nueva_base;
+                }
+            }
+
+            /*
+            * Liberar los buffers temporales.
+            */
+            for (int i = 0; i < list_size(movimientos); i++)
+            {
+                t_movimiento_compactacion *movimiento = list_get(movimientos, i);
+                free(movimiento->datos);
+                free(movimiento);
+            }
+
+            list_destroy(movimientos);
+
+            /*
+            * Reconstruir los huecos después de mover todos los segmentos.
+            */
+            list_destroy_and_destroy_elements(lista_huecos, free);
+            lista_huecos = list_create();
 
             // El espacio libre queda al final
             uint32_t memoria_total = 0;
@@ -1164,12 +1268,34 @@ void despachar_cliente(int cliente_fd, t_log *logger)
         uint32_t nuevo_hueco_tam = ms->tamanio;
         pthread_mutex_unlock(&mutex_sticks);
 
-        // agregar hueco correspondiente al nuevo stick
+        // Agregar la memoria nueva y consolidarla con un hueco adyacente.
         pthread_mutex_lock(&mutex_huecos);
-        t_hueco *h = malloc(sizeof(t_hueco));
-        h->base = nuevo_hueco_base;
-        h->tamanio = nuevo_hueco_tam;
-        list_add(lista_huecos, h);
+
+        t_hueco *hueco_adyacente = NULL;
+
+        for (int i = 0; i < list_size(lista_huecos); i++)
+        {
+            t_hueco *hueco = list_get(lista_huecos, i);
+
+            if (hueco->base + hueco->tamanio == nuevo_hueco_base)
+            {
+                hueco_adyacente = hueco;
+                break;
+            }
+        }
+
+        if (hueco_adyacente != NULL)
+        {
+            hueco_adyacente->tamanio += nuevo_hueco_tam;
+        }
+        else
+        {
+            t_hueco *nuevo_hueco = malloc(sizeof(t_hueco));
+            nuevo_hueco->base = nuevo_hueco_base;
+            nuevo_hueco->tamanio = nuevo_hueco_tam;
+            list_add(lista_huecos, nuevo_hueco);
+        }
+
         pthread_mutex_unlock(&mutex_huecos);
 
         log_info(logger, "## Memory Stick de %u bytes Conectada", tamanio);
