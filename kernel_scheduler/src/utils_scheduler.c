@@ -424,11 +424,11 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
     else if (motivo == DESALOJO_MUTEX_UNLOCK)
     {
         log_info(scheduler->logger, "## (%u) - Solicitó syscall: MUTEX_UNLOCK", pcb->pid);
-        ejecutar_mutex_unlock(scheduler, pcb, nombre_mutex)
+        ejecutar_mutex_unlock(scheduler, pcb, nombre_mutex);
     }
     else if (motivo == DESALOJO_EXIT)
     {
-        log_info( scheduler->logger, "## (%u) - Solicitó syscall: EXIT", cb->pid );
+        log_info( scheduler->logger, "## (%u) - Solicitó syscall: EXIT", pcb->pid );
         t_estado estado_anterior = pcb->estado;
         pcb->estado = EXIT_STATE;
 
