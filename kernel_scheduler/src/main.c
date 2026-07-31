@@ -119,7 +119,7 @@ int main(int argc, char *argv[])
 
     if (respuesta == 0)
     {
-        log_info(logger, "## Conectado al Kernel Memory");
+        log_info(logger, "## Conectado a Kernel Memory");
 
         for (int i = 2; i < argc; i++)
         {

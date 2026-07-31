@@ -50,7 +50,7 @@ int main(int argc, char *argv[])
         log_error(logger, "Handshake fallido con Kernel Scheduler");
         return 1;
     }
-
+    
     while (true)
     {
         if (!atender_solicitud_io(conexion, logger))
