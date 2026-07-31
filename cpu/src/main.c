@@ -9,7 +9,8 @@ int main(int argc, char *argv[])
     char *puertoKs;
     char *puertoMs;
     char *puertoKm;
-    char *ip;
+    char *ip_km;
+    char *ip_ks;
     uint32_t tam_max_segmento;
 
     int op_code;
@@ -28,14 +29,14 @@ int main(int argc, char *argv[])
 
     // config
     config = iniciar_config("cpu.config");
-    ip = config_get_string_value(config, "IP");
-    puertoKm = config_get_string_value(config, "PUERTOKM");
+    ip_km = config_get_string_value(config, "IP_KM");
+    ip_ks = config_get_string_value(config, "IP_KS");    puertoKm = config_get_string_value(config, "PUERTOKM");
     puertoKs = config_get_string_value(config, "PUERTOKS");
     puertoMs = config_get_string_value(config, "PUERTOMS");
     tam_max_segmento = (uint32_t)config_get_int_value(config, "TAM_MAX_SEGMENTO");
 
     //-----------------------Conexion y handshake con Kernel Memory-----------------------//
-    conexion_km = crear_conexion(ip, puertoKm);
+    conexion_km = crear_conexion(ip_km, puertoKm);
     send(conexion_km, &tipo, sizeof(int8_t), 0);
     send(conexion_km, &id_cpu_int, sizeof(int32_t), 0);
     recv(conexion_km, &respuesta, sizeof(int8_t), MSG_WAITALL);
@@ -58,7 +59,7 @@ int main(int argc, char *argv[])
         log_error(logger, "Handshake fallido.");
     }
     //-----------------------Conexion y handshake con Kernel Scheduler-----------------------//
-    conexion_ks = crear_conexion(ip, puertoKs);
+    conexion_ks = crear_conexion(ip_ks, puertoKs);
     send(conexion_ks, &tipo, sizeof(int8_t), 0);
     send(conexion_ks, &id_cpu_int, sizeof(int32_t), 0);
     recv(conexion_ks, &respuesta, sizeof(int8_t), MSG_WAITALL);
