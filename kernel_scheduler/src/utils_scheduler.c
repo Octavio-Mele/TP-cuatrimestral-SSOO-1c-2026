@@ -74,30 +74,30 @@ void desalojar_cpus_por_bsod(t_scheduler *scheduler)
 
     pthread_mutex_lock(&scheduler->mutex_cpus);
 
-    int ocupadas = 0;
     for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
     {
-        t_cpu_conectada *cpu = list_get(scheduler->cpus_conectadas, i);
+        t_cpu_conectada *cpu =
+            list_get(scheduler->cpus_conectadas, i);
+
         if (cpu->ocupada)
         {
-            ocupadas++;
             int interrupcion = INTERRUPCION;
-            send(cpu->fd, &interrupcion, sizeof(int), 0);
+
+            send(
+                cpu->fd,
+                &interrupcion,
+                sizeof(int),
+                MSG_NOSIGNAL
+            );
         }
     }
-    scheduler->cpus_pendientes_desalojo = ocupadas;
 
     pthread_mutex_unlock(&scheduler->mutex_cpus);
 
-    if (ocupadas == 0)
-    {
-        return; // no había ninguna CPU ejecutando algo
-    }
-
-    for (int i = 0; i < ocupadas; i++)
-    {
-        sem_wait(&scheduler->sem_desalojo_completo);
-    }
+    /*
+     * En BSOD no se esperan confirmaciones.
+     * Una CPU puede estar bloqueada esperando al stick desconectado.
+     */
 }
 
 void *monitor_bsod_largo_plazo(void *arg)
