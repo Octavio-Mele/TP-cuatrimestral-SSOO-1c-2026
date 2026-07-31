@@ -22,6 +22,12 @@ void finalizar_todos_por_bsod(t_scheduler *scheduler)
                  pcb->pid,
                  estado_a_string[estado_anterior],
                  estado_a_string[pcb->estado]);
+       
+       log_info(
+            scheduler->logger,
+            "## (%u) finalizó su ejecución con motivo de BSOD",
+            pcb->pid
+        );          
     }
 
     pthread_mutex_unlock(&scheduler->mutex_procesos);
@@ -74,30 +80,30 @@ void desalojar_cpus_por_bsod(t_scheduler *scheduler)
 
     pthread_mutex_lock(&scheduler->mutex_cpus);
 
-    int ocupadas = 0;
     for (int i = 0; i < list_size(scheduler->cpus_conectadas); i++)
     {
-        t_cpu_conectada *cpu = list_get(scheduler->cpus_conectadas, i);
+        t_cpu_conectada *cpu =
+            list_get(scheduler->cpus_conectadas, i);
+
         if (cpu->ocupada)
         {
-            ocupadas++;
             int interrupcion = INTERRUPCION;
-            send(cpu->fd, &interrupcion, sizeof(int), 0);
+
+            send(
+                cpu->fd,
+                &interrupcion,
+                sizeof(int),
+                MSG_NOSIGNAL
+            );
         }
     }
-    scheduler->cpus_pendientes_desalojo = ocupadas;
 
     pthread_mutex_unlock(&scheduler->mutex_cpus);
 
-    if (ocupadas == 0)
-    {
-        return; // no había ninguna CPU ejecutando algo
-    }
-
-    for (int i = 0; i < ocupadas; i++)
-    {
-        sem_wait(&scheduler->sem_desalojo_completo);
-    }
+    /*
+     * En BSOD no se esperan confirmaciones.
+     * Una CPU puede estar bloqueada esperando al stick desconectado.
+     */
 }
 
 void *monitor_bsod_largo_plazo(void *arg)
@@ -418,16 +424,17 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
     else if (motivo == DESALOJO_MUTEX_UNLOCK)
     {
         log_info(scheduler->logger, "## (%u) - Solicitó syscall: MUTEX_UNLOCK", pcb->pid);
-        ejecutar_mutex_unlock(scheduler, pcb, nombre_mutex);
+        ejecutar_mutex_unlock(scheduler, pcb, nombre_mutex)
     }
     else if (motivo == DESALOJO_EXIT)
     {
+        log_info( scheduler->logger, "## (%u) - Solicitó syscall: EXIT", cb->pid );
         t_estado estado_anterior = pcb->estado;
         pcb->estado = EXIT_STATE;
 
         log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
                  pcb->pid, estado_a_string[estado_anterior], estado_a_string[pcb->estado]);
-        log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de EXIT", pcb->pid);
+        log_info(scheduler->logger, "## (%u) finalizó su ejecución con motivo de SUCCESS", pcb->pid);
 
         pedir_finalizacion_proceso(scheduler, pcb->pid);
     }
@@ -1423,6 +1430,12 @@ void *worker_cola_io(void *arg)
             pthread_mutex_unlock(&scheduler->mutex_susp_ready);
         }
 
+        const char *estado_fin_io =
+            pedido->pcb->estado == READY
+                ? "READY"
+                : "SUSP. READY";
+
+        log_info(scheduler->logger, "## (%u) finalizó IO y pasa a %s", pedido->pcb->pid,estado_fin_io );
         log_info(
             scheduler->logger,
             "## (%u) Pasa del estado %s al estado %s",
