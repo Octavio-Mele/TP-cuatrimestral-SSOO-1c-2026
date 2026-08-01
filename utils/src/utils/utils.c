@@ -66,23 +66,48 @@ int esperar_cliente(t_log *logger, int socket_servidor)
 int crear_conexion(char *ip, char *puerto)
 {
     struct addrinfo hints;
-    struct addrinfo *server_info;
-    // configura el tipo de conexión que se quiere crear:
+    struct addrinfo *server_info = NULL;
+
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
-    hints.ai_flags = AI_PASSIVE;
 
-    getaddrinfo(ip, puerto, &hints, &server_info);
+    int resultado = getaddrinfo(
+        ip,
+        puerto,
+        &hints,
+        &server_info
+    );
 
-    int socket_cliente = socket(server_info->ai_family,
-                                server_info->ai_socktype,
-                                server_info->ai_protocol); // crea el socket cliente
+    if (resultado != 0)
+    {
+        return -1;
+    }
 
-    connect(socket_cliente, server_info->ai_addr, server_info->ai_addrlen);
+    int socket_cliente = socket(
+        server_info->ai_family,
+        server_info->ai_socktype,
+        server_info->ai_protocol
+    );
+
+    if (socket_cliente == -1)
+    {
+        freeaddrinfo(server_info);
+        return -1;
+    }
+
+    if (connect(
+            socket_cliente,
+            server_info->ai_addr,
+            server_info->ai_addrlen
+        ) == -1)
+    {
+        close(socket_cliente);
+        freeaddrinfo(server_info);
+        return -1;
+    }
 
     freeaddrinfo(server_info);
-
     return socket_cliente;
 }
 void *serializar_paquete(t_paquete *paquete, int bytes) // agrega los datos al buffer
@@ -189,7 +214,7 @@ void enviar_paquete(t_paquete *paquete, int socket_cliente)
     int bytes = paquete->buffer->size + 2 * sizeof(int);
     void *a_enviar = serializar_paquete(paquete, bytes);
 
-    send(socket_cliente, a_enviar, bytes, 0);
+    send(socket_cliente, a_enviar, bytes, MSG_NOSIGNAL);
 
     free(a_enviar);
 }
