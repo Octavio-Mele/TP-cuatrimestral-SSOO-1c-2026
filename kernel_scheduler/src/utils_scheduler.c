@@ -230,7 +230,11 @@ void *worker_ejecucion_cpu(void *arg)
         t_args_quantum *datos_quantum = malloc(sizeof(t_args_quantum));
         datos_quantum->scheduler = scheduler;
         datos_quantum->cpu = cpu;
+
+        pthread_mutex_lock(&scheduler->mutex_cpus);
         datos_quantum->token_ejecucion = cpu->token_ejecucion;
+        pthread_mutex_unlock(&scheduler->mutex_cpus);
+
         datos_quantum->quantum_ms = scheduler->quantum;
 
         pthread_t hilo_quantum;
@@ -302,13 +306,17 @@ void *planificador_corto_plazo(void *arg)
 
         char *algoritmo_ejecucion = algoritmo_para_pcb(scheduler, pcb_a_ejecutar);
 
+        pthread_mutex_lock(&scheduler->mutex_procesos);
+
         t_estado estado_anterior = pcb_a_ejecutar->estado;
         pcb_a_ejecutar->estado = EXEC;
 
+        pthread_mutex_unlock(&scheduler->mutex_procesos);
+
         log_info(scheduler->logger, "## (%u) Pasa del estado %s al estado %s",
-                 pcb_a_ejecutar->pid,
-                 estado_a_string[estado_anterior],
-                 estado_a_string[pcb_a_ejecutar->estado]);
+                pcb_a_ejecutar->pid,
+                estado_a_string[estado_anterior],
+                estado_a_string[EXEC]);
 
         t_args_ejecucion_cpu *datos_ejecucion = malloc(sizeof(t_args_ejecucion_cpu));
         datos_ejecucion->scheduler = scheduler;
@@ -361,7 +369,35 @@ bool recibir_contexto_cpu(t_scheduler *scheduler, t_pcb *pcb, t_cpu_conectada *c
     }
 
     t_list *valores = recibir_paquete(cpu->fd);
+    if (valores == NULL || list_size(valores) < 4)//validacion d paquete de cpu
+    {
+        int cantidad = valores == NULL ? 0 : list_size(valores);
 
+        log_error(
+            scheduler->logger,
+            "## CPU %d devolvio un paquete invalido: motivo=%d, elementos=%d",
+            cpu->id,
+            motivo,
+            cantidad
+        );
+
+        if (valores != NULL)
+            list_destroy_and_destroy_elements(valores, free);
+
+        return false;
+    }
+
+    if (motivo == DESALOJO_INIT_PROC && list_size(valores) < 5)
+    {
+        log_error(
+            scheduler->logger,
+            "## CPU %d devolvio un paquete INIT_PROC incompleto",
+            cpu->id
+        );
+
+        list_destroy_and_destroy_elements(valores, free);
+        return false;
+    }
     pthread_mutex_lock(&scheduler->mutex_cpus);
     cpu->ocupada = false;
     pthread_mutex_unlock(&scheduler->mutex_cpus);
@@ -985,6 +1021,7 @@ void registrar_cpu(t_scheduler *scheduler, int fd, int32_t id)
     cpu->fd = fd;
     cpu->id = id;
     cpu->ocupada = false;
+    cpu->token_ejecucion = 0;
     cpu->pcb_actual = NULL;                        // NUEVO
     cpu->desalojo_por_prioridad_pendiente = false; // NUEVO
     cpu->pid_causante_desalojo = 0;                // NUEVO
