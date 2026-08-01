@@ -146,19 +146,24 @@ int obtener_socket_stick(
     char puerto_str[16];
     sprintf(puerto_str, "%d", elegido->puerto_cpu);
 
-    int nuevo_socket = crear_conexion(elegido->ip, puerto_str);
+    int nuevo_socket = crear_conexion(
+    elegido->ip,
+    puerto_str
+);
 
-    if (nuevo_socket == -1)
-    {
-        log_error(
-            logger,
-            "No se pudo conectar al Memory Stick %u",
-            elegido->id);
+if (nuevo_socket == -1)
+{
+    log_error(
+        logger,
+        "No se pudo conectar al Memory Stick %u en %s:%s",
+        elegido->id,
+        elegido->ip,
+        puerto_str
+    );
 
-        list_destroy_and_destroy_elements(sticks, free);
-        return -1;
-    }
-
+    list_destroy_and_destroy_elements(sticks, free);
+    return -1;
+}
     int8_t tipo = CPU;
     int8_t respuesta = RESP_ERR;
 
