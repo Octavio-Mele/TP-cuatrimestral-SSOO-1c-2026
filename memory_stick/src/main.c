@@ -12,7 +12,8 @@ int main(int argc, char *argv[])
     uint32_t tamanio_memoria = (uint32_t)atoi(argv[2]);
 
     int conexion;
-    char *ip;
+    char *ip_ms;
+    char *ip_km;
     char *puertokm;
     char *puertoms_sv;
     int server_fd;
@@ -30,7 +31,8 @@ int main(int argc, char *argv[])
 
     // config
     config = iniciar_config(path_config);
-    ip = config_get_string_value(config, "IP");
+    ip_ms = config_get_string_value(config, "IP_MS");
+    ip_km = config_get_string_value(config, "IP_KM");
     puertokm = config_get_string_value(config, "PUERTOKM");
     puertoms_sv = config_get_string_value(config, "PUERTOMS_SV");
     id_ms_int = config_get_int_value(config, "ID");
@@ -55,11 +57,26 @@ int main(int argc, char *argv[])
 
     // cliente
     // cliente
-    conexion = crear_conexion(ip, puertokm);
+    conexion = crear_conexion(ip_km, puertokm);
+
+if (conexion == -1)
+{
+    log_error(
+        logger,
+        "No se pudo conectar a Kernel Memory en %s:%s",
+        ip_km,
+        puertokm
+    );
+
+    free(espacio_memoria);
+    config_destroy(config);
+    log_destroy(logger);
+    return EXIT_FAILURE;
+}
     int32_t puerto_cpu_int = atoi(puertoms_sv);
 
     char ip_buffer[16] = {0};
-    strncpy(ip_buffer, ip, sizeof(ip_buffer) - 1);
+    strncpy(ip_buffer, ip_ms, sizeof(ip_buffer) - 1);
 
     send(conexion, &tipo, sizeof(int8_t), 0);
     send(conexion, &id_ms_int, sizeof(int32_t), 0);
