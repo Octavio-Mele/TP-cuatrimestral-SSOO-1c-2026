@@ -30,7 +30,8 @@ int main(int argc, char *argv[])
     // config
     config = iniciar_config("cpu.config");
     ip_km = config_get_string_value(config, "IP_KM");
-    ip_ks = config_get_string_value(config, "IP_KS");    puertoKm = config_get_string_value(config, "PUERTOKM");
+    ip_ks = config_get_string_value(config, "IP_KS");    
+    puertoKm = config_get_string_value(config, "PUERTOKM");
     puertoKs = config_get_string_value(config, "PUERTOKS");
     puertoMs = config_get_string_value(config, "PUERTOMS");
     tam_max_segmento = (uint32_t)config_get_int_value(config, "TAM_MAX_SEGMENTO");
